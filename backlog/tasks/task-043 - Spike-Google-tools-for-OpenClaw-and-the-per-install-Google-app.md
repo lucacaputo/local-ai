@@ -1,11 +1,11 @@
 ---
 id: TASK-043
 title: 'Spike: Google tools for OpenClaw and the per-install Google app'
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-11-08 17:43'
-updated_date: '2026-11-10 23:32'
+updated_date: '2026-12-08 13:39'
 labels: []
 milestone: m-5
 dependencies:
@@ -32,7 +32,7 @@ B1, B2 and B4 need Gmail, Calendar, Drive, Docs and Sheets through the user's ow
 - [x] #1 The ways to give OpenClaw Google tools are listed with how each handles per-user OAuth, scopes and stored tokens, and at least two are tried
 - [x] #2 A Google Cloud project with an External, unverified OAuth app in production exists for the home install, and its setup steps are written down for the install docs
 - [x] #3 With the owner's consent the agent reads mail, creates a draft, reads the calendar, and edits a Sheet and a Doc through the chosen route
-- [ ] #4 The token still works more than 7 days after consent, or the failure and the fallback (non-domain users use Google through the sandbox browser) are recorded
+- [x] #4 The token still works more than 7 days after consent, or the failure and the fallback (non-domain users use Google through the sandbox browser) are recorded
 - [x] #5 The choice is recorded in doc-004 with a decision record, including whether users consent twice (sign-in in m-6, and the tools)
 <!-- AC:END -->
 
@@ -70,4 +70,12 @@ Pages: lucacaputo/local-ai-privacy-pages (public, owner-approved; commit re-auth
 2026-11-11: AC1 (routes listed in doc-004 decision-016, (a) and (b) tried), AC2 (local-ai-home published; docs/google-app.md) and AC3 (both routes 5/5) checked. AC5 waits for the owner to accept decision-016 (filed as proposed; owner chose to keep version pins). AC4 waits for the D1 check from 2026-11-18.
 
 2026-11-11: owner accepted decision-016.
+
+2026-12-08 D1 check: 27.6 days after consent on the published, unverified app (2026-11-10 23:24 UTC), the relay refreshed the refresh token ('token':'refreshed' 13:35:40 UTC) and Gmail reads returned 200 (agent listed the 3 latest mails through workspace-mcp). D1 holds past 7 days with restricted Gmail scopes; no fallback needed.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Picked the Google tool route for OpenClaw and proved the per-install Google app. Routes listed and two tried (gog + relay, workspace-mcp), both 5/5 on mail, draft, calendar, Sheet and Doc; workspace-mcp chosen, in a container of each user's own outside the sandbox (decision-016, accepted). The install's External, unverified app local-ai-home is in production with Branding on shared GitHub Pages; setup steps in docs/google-app.md. D1 holds: the token still refreshed 27.6 days after consent with restricted Gmail scopes. No Google token reaches the sandbox. Follow-ups: hash-locked requirements for workspace-mcp, encryption at rest of token volumes (AN7).
+<!-- SECTION:FINAL_SUMMARY:END -->
