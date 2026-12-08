@@ -1,11 +1,11 @@
 ---
 id: TASK-045
 title: 'Run the agent bake-off on the home PC (B1-B4, B6)'
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-11-08 17:43'
-updated_date: '2026-12-08 23:42'
+updated_date: '2026-12-08 23:44'
 labels: []
 milestone: m-5
 dependencies:
@@ -75,3 +75,17 @@ Round 4 (2026-12-09, B2 only, 4 runs, D:\local-ai\scratch\agent-bench\task-045\r
 
 2026-12-09 acceptance: AC1 24 runs per round (the owner's count: one fresh and one used per task and language), 4 rounds. AC2 23/24 in the final round, all < 10 min (max 505 s); the owner accepted B2's two one-off model errors (drafts without a recipient; a Friday slot that clashed after a calendar query that left Friday out) as a known weakness recorded in doc-004, no config change; the fixes that cured the other failures are recorded there. AC3 4.4% without the bench-only web_fetch .test refusals (owner's choice), 9.2% raw. AC4 doc-004 'Agent bake-off (TASK-045, m-5 acceptance)'. Checks: relay+guard tests 11/11, bench tests 12/12, bench typecheck clean.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+The m-5 acceptance: the local model (local-coder-vision, Qwen3.8 27B) completes the non-coder tasks inside OpenClaw 2026.9.36 with the Google route of decision-016/017.
+
+Final round (24 runs: B1, B2, B3, B4, B6-web, B6-mail x it/en x fresh/used): 23/24 pass, every run under 10 min (max 505 s), failed tool calls 4.4% without the bench-only web_fetch .test refusals (9.2% raw). B2 passed 14/16 across four rounds; its two failures were different one-off model errors (drafts without a recipient; a clashing Friday slot after a calendar query that left Friday out), accepted by the owner as a known weakness: the user checks drafts and proposed times before sending.
+
+Changes that fixed failures: workspace-mcp gets create_sheet (B4 0/4 to 4/4); relay inner keepAliveTimeout 15 min (SSL EOF); batch parts get the real token (Gmail /batch 401); bench waits for seeded mail to be searchable, keeps transcripts and relay/gws logs per run, and starts fresh runs through --start trial.ps1; bench moved to the published local-ai-home client. Lean mode, a smaller window or lower effort were not needed.
+
+Evidence: D:\local-ai\scratch\agent-bench\task-045 (rounds 1-4); doc-004 'Agent bake-off (TASK-045, m-5 acceptance)'; relay+guard tests 11/11, bench tests 12/12.
+
+Follow-ups: the trial setup (spike/task-044: trial config, guard, relay, workspace-mcp) still lives in spike scripts and has to move into the image and sandbox.ps1; web_fetch has no .test bypass, so bench web tasks are reached by curl --noproxy, slightly easier than the real web.
+<!-- SECTION:FINAL_SUMMARY:END -->
