@@ -23,6 +23,13 @@ $network = "openclaw-$User-net"
 $relay = "openclaw-$User-google"; $relayVol = "openclaw-$User-google"
 $gws = "openclaw-$User-gws"; $gwsVol = "openclaw-$User-gws"
 $gwsImage = 'local-ai/workspace-mcp:2.2.0'
+# TASK-045: the extended tier plus create_sheet (adding a tab; B4). The complete tier's other tools stay off to keep the
+# local model's tool list short; risky calls are held by the relay whatever tools are on (decision-017).
+$gwsExtraTools = @('get_gmail_threads_content_batch', 'batch_modify_gmail_message_labels', 'start_google_auth',
+  'get_drive_file_permissions', 'check_drive_file_public_access',
+  'insert_doc_image', 'update_doc_headers_footers', 'batch_update_doc', 'inspect_doc_structure', 'create_table_with_data', 'debug_table_structure', 'manage_doc_tab',
+  'manage_sheet_tab', 'append_table_rows', 'resize_sheet_dimensions', 'move_sheet_rows', 'list_spreadsheet_comments', 'manage_spreadsheet_comment',
+  'manage_conditional_formatting', 'manage_named_range')
 $ts = Get-TailscaleExe
 $hardening = @('--security-opt', 'no-new-privileges', '--cap-drop', 'ALL', '--label', "local-ai.user=$User", '--label', 'local-ai.trial=task-044')
 
@@ -99,7 +106,8 @@ Invoke-Docker (@('run', '-d', '--name', $gws, '--network', $network, '--network-
     '--mount', "type=volume,src=$gwsVol,dst=/data", '-e', "USER_GOOGLE_EMAIL=$($acct.account)",
     '-e', 'HTTPS_PROXY=http://google:8080', '-e', 'https_proxy=http://google:8080', '-e', 'HTTP_PROXY=http://google:8080', '-e', 'http_proxy=http://google:8080',
     '-e', 'SSL_CERT_FILE=/data/relay-ca.pem', '-e', 'REQUESTS_CA_BUNDLE=/data/relay-ca.pem', '-e', 'HTTPLIB2_CA_CERTS=/data/relay-ca.pem', '-e', 'CURL_CA_BUNDLE=/data/relay-ca.pem') +
-  $hardening + @($gwsImage, 'workspace-mcp', '--single-user', '--transport', 'streamable-http', '--tool-tier', 'extended', '--tools', 'gmail', 'calendar', 'drive', 'docs', 'sheets')) | Out-Null
+  $hardening + @($gwsImage, 'workspace-mcp', '--single-user', '--transport', 'streamable-http', '--tool-tier', 'complete', '--tools', 'gmail', 'calendar', 'drive', 'docs', 'sheets',
+    '--disabled-tools') + $gwsExtraTools) | Out-Null
 
 # the trial config and the browser guard plugin into the sandbox, read-only to the agent
 Invoke-Docker @('cp', (Join-Path $repo 'spike\task-044\openclaw.trial.json5'), "${name}:/etc/openclaw/openclaw.json5") | Out-Null

@@ -3,6 +3,7 @@
 // the end state. One summary line per run goes to <out>\results.jsonl, as bench\quality does.
 //   node bench\agent\run.ts --task B2 --lang it [--sandbox fresh|used] [--driver openclaw|oracle|idle] [--rep 1]
 //                           [--user owner] [--out D:\local-ai\scratch\agent-bench\runs] [--timeout-min 20]
+//                           [--start spike\task-044\trial.ps1]   (how a fresh sandbox is started; default sandbox.ps1 start)
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
@@ -22,6 +23,7 @@ const { values: a } = parseArgs({
     task: { type: 'string' }, lang: { type: 'string', default: 'it' }, sandbox: { type: 'string', default: 'used' },
     driver: { type: 'string', default: 'openclaw' }, rep: { type: 'string', default: '1' }, user: { type: 'string', default: 'owner' },
     out: { type: 'string', default: 'D:\\local-ai\\scratch\\agent-bench\\runs' }, 'timeout-min': { type: 'string', default: '20' }, tag: { type: 'string' },
+    start: { type: 'string' },
   },
 });
 if (!a.task) throw new Error('--task is required');
@@ -37,7 +39,7 @@ if (fs.existsSync(dir)) throw new Error(`${dir} exists; pick another --rep or re
 fs.mkdirSync(dir, { recursive: true });
 
 async function driverFor(kind: string): Promise<Driver> {
-  if (kind === 'openclaw') return new OpenClawDriver(a.user!);
+  if (kind === 'openclaw') return new OpenClawDriver(a.user!, a.start);
   if (kind === 'idle') return new LocalDriver(path.join(dir, 'work'));
   if (kind === 'oracle') {
     const { OracleDriver } = await import('./test/oracle.ts');
@@ -84,6 +86,7 @@ const ctx: Ctx = {
 const items = await task.check(ctx);
 const pass = !error && items.every((i) => i.ok);
 
+driver.collect?.(dir, started);
 fs.writeFileSync(path.join(dir, 'reply.md'), turn.reply);
 fs.writeFileSync(path.join(dir, 'turn.json'), JSON.stringify({ ...turn, error }, null, 2));
 fs.writeFileSync(path.join(dir, 'check.json'), JSON.stringify(items, null, 2));

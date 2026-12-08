@@ -30,8 +30,9 @@ U2's conference is fixed in March 2027.
   internal Docker network `agent-bench`, one network alias per site. A sandbox joined to that network reaches the sites
   by name, and nothing on it reaches the host or the internet. The request log listens on the container's loopback
   only; the runner reads it with `docker exec`. The runner starts a new container per run, so the log starts empty.
-- **Test Google account**: a free Gmail account with a desktop OAuth client in its own Cloud project
-  (`local-ai-bench`). `google/consent.ts` stores the client and the refresh token in Credential Manager
+- **Test Google account**: a free Gmail account, signed in through the install's published Google app
+  (`local-ai-home`, `docs/google-app.md`; until 2026-12-08 a Testing-mode project of its own, `local-ai-bench`, whose
+  tokens expired after 7 days). `google/consent.ts` stores the client and the refresh token in Credential Manager
   (`local-ai/bench-google-client`, `local-ai/bench-google-token`). Before each Google task the runner wipes the
   account (all mail, drafts, filters, events, Drive files) and seeds the task's content; every call first checks that
   the token belongs to the stored test account.
@@ -45,14 +46,15 @@ U2's conference is fixed in March 2027.
 ## Setup (once per PC)
 
 1. Docker Desktop running, Node 22.18 or later, and `npm install` in `bench\agent` (type checker only).
-2. The test account's OAuth client JSON (Google Auth Platform → Clients → Desktop app), then:
+2. The install's desktop OAuth client JSON (Google Auth Platform → Clients → Desktop app), then:
 
    ```powershell
    node bench\agent\google\consent.ts --account <test address> --client <client_secret_....json>
    ```
 
-   and delete the JSON. The app is in Testing mode with the account as a test user, so the refresh token expires
-   after 7 days: rerun the command without `--client` to renew it.
+   and delete the JSON. The app is published, so the token does not expire after 7 days (D1, TASK-043); rerun the
+   command without `--client` if it is ever revoked. The bench asks for full Gmail access (`mail.google.com`, to
+   delete mail for good), which the agent's own sign-in does not have, so it is a consent of its own.
 
 ## Running
 
@@ -60,6 +62,7 @@ U2's conference is fixed in March 2027.
 node bench\agent\run.ts --task B2 --lang it                          # OpenClaw, used sandbox
 node bench\agent\run.ts --task B3 --lang en --sandbox fresh --rep 2
 node bench\agent\run.ts --task U2 --lang it --driver oracle --out D:\local-ai\scratch\agent-bench\test-runs
+node bench\agent\run.ts --task B2 --lang it --sandbox fresh --start spike\task-044\trial.ps1   # fresh, with the Google trial
 npm test --prefix bench\agent; npm run typecheck --prefix bench\agent
 ```
 

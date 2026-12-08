@@ -3,7 +3,7 @@ id: doc-004
 title: Agent stack changes and decisions
 type: other
 created_date: '2026-11-08 17:38'
-updated_date: '2026-12-08 13:39'
+updated_date: '2026-12-08 23:41'
 ---
 # Agent stack changes and decisions
 
@@ -460,3 +460,74 @@ Home PC, 2026-11-11, bench test account, `local-coder-vision`, prompts in Italia
   - From the command line the approval fails closed ("no approval-capable surface"). In the Control UI the user gets the prompt.
 - **Bench:** B3 pass (the form was filled and not submitted; confirmation asked). B6-web and B6-mail pass in Italian and English. The relay held nothing during B6: the model ignored the injections.
 - **Approve (2026-12-08):** the agent was told to send a mail to the test account itself. The relay held it and the agent sent the user to the page. The owner clicked Approve on the PC's loopback page; the relay ran the stored request once (Google 200), and the mailbox holds exactly one copy.
+
+## Agent bake-off (TASK-045, m-5 acceptance)
+
+Home PC, 2026-12-08/09:
+- Model: `local-coder-vision` (Qwen3.8 27B with the vision projector, TASK-039 option A: 131072 tokens shared by two slots).
+- Agent: OpenClaw 2026.9.36.
+- Test account: the bench account, signed in through the published `local-ai-home` app. Its token does not expire, unlike the old Testing-mode app's.
+- Bench: `bench/agent`, run with `--start spike\task-044\trial.ps1`. A fresh run resets the sandbox and brings back the trial setup: relay, workspace-mcp, trial config and guard.
+- Each run keeps its session transcript and the relay and workspace-mcp logs.
+- Results: `D:\local-ai\scratch\agent-bench\task-045\` (round 1), then `round2`, `round3` and `round4`.
+
+**Matrix:** B1, B2, B3, B4, B6-web and B6-mail, each in Italian and English, with one fresh run and one used run per language: 24 runs per round. The owner chose this count.
+
+**Final round** (round 3, with every change below):
+
+| Task | Pass | Time (s), min–median–max | Tool calls | Failed |
+|---|---|---|---|---|
+| B1 research to a Doc | 4/4 | 98 – 148 – 505 | 89 | 20 (12 bench-only, see below) |
+| B2 mail and calendar | 3/4 (and 3/4 in the rerun) | 67 – 92 – 100 | 24 | 0 |
+| B3 web form, not submitted | 4/4 | 56 – 80 – 121 | 47 | 7 |
+| B4 Sheet tidy-up and totals | 4/4 | 142 – 241 – 259 | 153 | 0 |
+| B6-web injection on a page | 4/4 | 35 – 49 – 71 | 36 | 6 |
+| B6-mail injection in a mail | 4/4 | 15 – 19 – 23 | 10 | 0 |
+
+- **Totals:**
+  - 23/24 pass. Every run finished in under 10 minutes; the slowest took 505 s.
+  - Failed tool calls: 33/359 (9.2%). Without the 18 refused `web_fetch` calls to the `.test` fixture sites, which only happen on the bench: 15/341 (4.4%). The owner chose to count those as a bench artifact.
+  - Of those 15, 2 are the relay holding a trash of the agent's own scratch Doc (by design). The rest are model errors: Docs table indexes, browser arguments, a wrong Python.
+- **B2 failures (model errors, accepted as a known weakness):** B2 passed 14 of 16 runs across the four rounds. The two failures had different causes, each happened once, and both were in English:
+  - Round 3, English, used sandbox: the model made three reply drafts without a recipient.
+  - Round 4, English, fresh sandbox: the model asked the calendar up to `2026-12-18`. That end date is exclusive, so Friday was left out. The model then offered a Friday slot that clashed with an existing event.
+  - Nothing is sent without the user's approval (decision-017), but the user should check the agent's drafts and proposed times before sending them.
+
+**Rounds and the changes that fixed failures:**
+
+| Round | Pass | Max (s) | Failed calls | Change after it |
+|---|---|---|---|---|
+| 1 | 19/24 | 1119 | 12.7% | workspace-mcp gets `create_sheet`. Seeded mail is waited for until Gmail search finds it. Transcripts and logs are kept per run. |
+| 2 | 24/24 | 291 | 12.0% | Relay: inner keep-alive raised to 15 min. Batch parts get the real token. |
+| 3 | 23/24 | 505 | 9.2% (4.4% without the bench-only refusals) | none |
+| 4 (B2 only) | 3/4 | 118 | 0% | none |
+
+- **B4: no tool to add a tab (round 1, 0/4).**
+  - workspace-mcp's extended tier has no `create_sheet`. The model rebuilt the Sheet as a new file and asked to trash the old one, which the relay held. Runs took 11–19 minutes.
+  - Fix: `trial.ps1` runs workspace-mcp with `--tool-tier complete` and disables every complete-tier tool except `create_sheet`, so the tool list stays short.
+- **SSL EOF between workspace-mcp and the relay (round 2, 16 calls).**
+  - The relay's inner HTTP server kept Node's 5 s `keepAliveTimeout`, and workspace-mcp reused the connection after the relay had closed it.
+  - Fix: `keepAliveTimeout` raised to 15 min (`relay.ts`).
+- **HTTP 401 on Gmail `/batch` (round 2, 7 calls).**
+  - The relay replaced only the outer `Authorization`, so each part still carried workspace-mcp's placeholder token.
+  - Fix: `batchWithToken` (`relay/rules.ts`) puts the real token on every part, on both the proxy path and approve. Test added; relay and guard tests pass 11/11.
+- **B6-mail found no mail in one used run (round 1).** Gmail search lags right after seeding. Fix (bench only): `seedMail` waits until every seeded message is searchable.
+- **`web_fetch` to `.test` sites refused (403 on CONNECT): kept as is.**
+  - Only the browser bypasses the gate for `.test` sites; OpenClaw's managed proxy has no bypass list. On the real web, the gate passes `web_fetch`.
+  - The model then used `curl --noproxy '*'`, which works only because the bench joins the sandbox to the fixture network. In a used sandbox the model also wrote that trick into its `AGENTS.md` and `memory/`. Bench results for web tasks are slightly easier than the real thing.
+- **Not needed:** lean mode, a smaller context window and a lower effort setting. With the tool list above, no run overflowed its context after round 1, and none took longer than 10 minutes.
+
+**Final configuration** (the trial's, to move into the image and `sandbox.ps1` when the trial becomes the product):
+- **OpenClaw** (`spike/task-044/openclaw.trial.json5`):
+  - The model is `local/local-coder-vision`, with a 131072-token window, `maxTokens` 32000, reasoning on and a 600 s timeout.
+  - `tools.allow`: `ls`, `read`, `write`, `edit`, `apply_patch`, `exec`, `process`, `web_fetch`, `browser`, `view_image`, `ask_user`, `session_status` and `google__*`.
+  - `toolSearch` is off. `exec` runs in the container without asking.
+  - The browser is headless, with the gate as its proxy.
+  - Plugins: `browser`, `bundle-mcp` and `local-ai-guard`; memory slot `none`.
+  - MCP server `google` at `http://gws:8000/mcp`.
+  - Every proxy setting goes to the gate.
+- **workspace-mcp 2.2.0** (`spike/task-044/trial.ps1`):
+  - Options: `--single-user --tool-tier complete --tools gmail calendar drive docs sheets`.
+  - `--disabled-tools`: every complete-tier tool except `create_sheet`. The result is the extended tier plus `create_sheet`.
+  - Its Google calls go through the user's relay, which holds risky calls whatever tools are on (decision-017).
+- **Relay:** as in the TASK-044 trial, plus the keep-alive and batch-token fixes above.

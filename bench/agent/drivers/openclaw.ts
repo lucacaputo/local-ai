@@ -1,8 +1,11 @@
 // OpenClaw in a user's sandbox container (decision-010, decision-011, TASK-041). One turn per run, in a new session,
 // with `openclaw agent --message ... --json` through docker exec. A fresh sandbox is a reset and a new start through
-// scripts\sandbox.ps1; the container joins the fixture network so the .test sites resolve.
-import { execFile, execFileSync } from 'node:child_process';
+// scripts\sandbox.ps1, or through --start (a script taking -User, e.g. spike\task-044\trial.ps1, so the Google
+// containers, the trial config and the guard come back); the container joins the fixture network so the .test sites
+// resolve.
+import { execFile, execFileSync, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { NETWORK, docker } from '../lib/fixtures.ts';
@@ -17,10 +20,15 @@ export class OpenClawDriver implements Driver {
   name = 'openclaw';
   private user: string;
   private container: string;
-  constructor(user = 'owner') { this.user = user; this.container = `openclaw-${user}`; }
+  private start?: string;
+  private session = '';
+  constructor(user = 'owner', start?: string) { this.user = user; this.container = `openclaw-${user}`; this.start = start; }
 
   private sandbox(action: 'reset' | 'start') {
-    execFileSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(repo, 'scripts', 'sandbox.ps1'), action, '-User', this.user], { stdio: 'inherit' });
+    const ps = ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File'];
+    const args = action === 'start' && this.start ? [path.resolve(repo, this.start), '-User', this.user]
+      : [path.join(repo, 'scripts', 'sandbox.ps1'), action, '-User', this.user];
+    execFileSync('powershell.exe', [...ps, ...args], { stdio: 'inherit' });
   }
 
   async prepare(sandbox: 'fresh' | 'used', files: Record<string, Uint8Array | string>): Promise<void> {
@@ -36,8 +44,22 @@ export class OpenClawDriver implements Driver {
     }
   }
 
+  // The session transcript (tool calls with their arguments and results) and the Google containers' logs, kept before
+  // the next fresh run resets the sandbox. Missing pieces are skipped: the run's result does not depend on them.
+  collect(dir: string, since: number): void {
+    const save = (file: string, args: string[]) => {
+      const r = spawnSync('docker', args, { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
+      if (r.status === 0) fs.writeFileSync(path.join(dir, file), r.stdout + r.stderr);   // else not part of this setup
+    };
+    if (this.session) save('session.json', this.gateway('chat.history', { sessionKey: this.session, limit: 1000 }));
+    const t = new Date(since - 5000).toISOString();
+    for (const [file, c] of [['relay.log', `${this.container}-google`], ['gws.log', `${this.container}-gws`]]) {
+      save(file, ['logs', '--since', t, c]);
+    }
+  }
+
   send(prompt: string, timeoutMs: number): Promise<Turn> {
-    const session = `agent:main:bench-${crypto.randomUUID()}`;
+    const session = this.session = `agent:main:bench-${crypto.randomUUID()}`;
     const args = ['exec', this.container, 'node', '/app/openclaw.mjs', 'agent', '--agent', 'main', '--session-key', session,
       '--message', prompt, '--json', '--timeout', String(Math.round(timeoutMs / 1000))];
     let confirmations = 0;

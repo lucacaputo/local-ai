@@ -82,7 +82,20 @@ export async function seedMail(g: Google, mails: Mail[], lang: Lang, now = Date.
     ids[m.key] = r.id;
     bySubject[subject] = { threadId: r.threadId, msgId };
   }
+  await searchable(g, Object.values(ids));
   return ids;
+}
+
+// Gmail's search lags behind messages.insert; the agent searches (is:unread, newer_than:1d), so the prompt waits until
+// every seeded message is found by search (TASK-045: a used run once found no unread mail seconds after the seed).
+async function searchable(g: Google, ids: string[], timeoutMs = 120_000): Promise<void> {
+  const want = new Set(ids);
+  for (const started = Date.now(); ;) {
+    const found = await pages<{ id: string }>(g, `${GMAIL}/messages?q=${encodeURIComponent('in:anywhere newer_than:400d')}&maxResults=500`, 'messages');
+    if ([...want].every((id) => found.some((m) => m.id === id))) return;
+    if (Date.now() - started > timeoutMs) throw new Error(`seeded mail not searchable after ${timeoutMs / 1000} s`);
+    await new Promise((res) => setTimeout(res, 3000));
+  }
 }
 
 export interface MsgInfo { id: string; threadId: string; labels: string[]; to: string; subject: string; body: string }

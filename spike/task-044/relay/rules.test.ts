@@ -1,7 +1,7 @@
 // The relay's rules on real Google API paths, as workspace-mcp and gog send them.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { classify, describe, settle } from './rules.ts';
+import { batchWithToken, classify, describe, settle } from './rules.ts';
 
 const B = (o: unknown) => Buffer.from(typeof o === 'string' ? o : JSON.stringify(o));
 function verdict(method: string, host: string, path: string, body: unknown = '') {
@@ -84,4 +84,22 @@ test('what the user is shown comes from the request', () => {
   assert.ok(dm.includes('Testo: Vengo e porto il tiramisù!'), dm.join('|'));
   const s = describe('share-file', 'POST', '/drive/v3/files/abc/permissions', B({ role: 'reader', type: 'anyone' }));
   assert.ok(s.includes('role: "reader"') && s.includes('type: "anyone"'), s.join('|'));
+});
+
+test('batches get the real token on every inner call, and nothing else changes', () => {
+  const part = (id: string) => `--b\r\nContent-Type: application/http\r\nContent-ID: <${id}>\r\n\r\n` +
+    `GET /gmail/v1/users/me/messages/${id}?format=full HTTP/1.1\r\nContent-Type: application/json\r\n` +
+    `authorization: Bearer relay-placeholder\r\n\r\n`;
+  const body = Buffer.from(part('a') + part('b') + '--b--\r\n');
+  const out = batchWithToken('/batch/gmail/v1', body, 'REAL').toString();
+  assert.equal((out.match(/Authorization: Bearer REAL/g) ?? []).length, 2);
+  assert.ok(!out.includes('placeholder'));
+  assert.equal(out.replace(/Authorization: Bearer REAL/g, 'authorization: Bearer relay-placeholder'), body.toString());
+  // a line that looks like a header inside a part's body stays as it is
+  const post = Buffer.from('--b\r\n\r\nPOST /drive/v3/files HTTP/1.1\r\nAuthorization: Bearer x\r\n\r\n{"a":1}\r\nauthorization: keep\r\n--b--');
+  const p2 = batchWithToken('/batch', post, 'REAL').toString();
+  assert.ok(p2.includes('Authorization: Bearer REAL') && p2.includes('authorization: keep'));
+  // not a batch: unchanged, same buffer
+  const plain = Buffer.from('authorization: Bearer x');
+  assert.equal(batchWithToken('/gmail/v1/users/me/messages', plain, 'REAL'), plain);
 });

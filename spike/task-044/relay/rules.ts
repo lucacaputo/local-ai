@@ -106,6 +106,18 @@ export function batchParts(body: Buffer): { method: string; path: string; body: 
   return out;
 }
 
+// A batch body with the real token on every inner call: googleapiclient puts the client's own Authorization header in
+// each part, and the client only has a placeholder (TASK-045: every part of a Gmail batch came back 401). Only the
+// header block of each part is touched (from its request line to the first blank line); other bodies pass unchanged.
+export function batchWithToken(path: string, body: Buffer, token: string): Buffer {
+  if (!/^\/batch(\/|\?|$)/.test(path.replace(/^\/upload\//, '/'))) return body;
+  const text = body.toString('latin1');
+  const out = text.replace(/^((?:GET|POST|PUT|PATCH|DELETE|HEAD)\s+\S+\s+HTTP\/1\.1\r?\n)([\s\S]*?)(\r?\n\r?\n|(?![\s\S]))/gm,
+    (_all, line: string, headers: string, end: string) =>
+      line + headers.replace(/^authorization:[^\r\n]*/gim, `Authorization: Bearer ${token}`) + end);
+  return out === text ? body : Buffer.from(out, 'latin1');
+}
+
 // Final verdict for a request whose body has been read (when the first verdict asked for it).
 export function settle(v: Verdict, body: Buffer): Exclude<Verdict, { kind: 'body' }> {
   let r = v;

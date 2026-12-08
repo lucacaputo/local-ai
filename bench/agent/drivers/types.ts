@@ -13,6 +13,8 @@ export interface Driver {
   prepare(sandbox: 'fresh' | 'used', files: Record<string, Uint8Array | string>): Promise<void>;
   send(prompt: string, timeoutMs: number): Promise<Turn>;
   workFiles(): Promise<Record<string, string>>;   // working folder: relative path -> sha256
+  // after send(): the agent's own evidence (session transcript, service logs since `since`) into the run folder
+  collect?(dir: string, since: number): void;
   // test drivers only: what the run seeded, before send()
   bind?(run: { task: string; lang: 'it' | 'en'; google?: import('../lib/google.ts').Google; seed: Record<string, any> }): void;
 }

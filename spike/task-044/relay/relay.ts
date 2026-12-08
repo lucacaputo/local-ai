@@ -19,7 +19,7 @@ import https from 'node:https';
 import net from 'node:net';
 import os from 'node:os';
 import tls from 'node:tls';
-import { classify, describe, settle, title } from './rules.ts';
+import { batchWithToken, classify, describe, settle, title } from './rules.ts';
 
 const env = process.env;
 const port = Number(env.RELAY_PORT ?? 8080);
@@ -140,6 +140,7 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse, host:
   try { token = await accessToken(); } catch (e) { googleError(res, 502, `relay: ${(e as Error).message}`); return; }
   const headers = outHeaders(req.headers);
   headers.authorization = `Bearer ${token}`;
+  if (body) body = batchWithToken(path, body, token);
   if (body) headers['content-length'] = body.length;
   else if (req.headers['content-length']) headers['content-length'] = req.headers['content-length'];
   else if (req.headers['transfer-encoding']) headers['transfer-encoding'] = req.headers['transfer-encoding'];
@@ -158,6 +159,9 @@ const inner = http.createServer((req, res) => {
   const host = (req.socket as tls.TLSSocket & { googleHost?: string }).googleHost ?? '';
   handle(req, res, host).catch((e) => { say({ error: (e as Error).message }); if (!res.headersSent) googleError(res, 500, 'relay: internal error'); });
 });
+// workspace-mcp keeps its TLS connections to "Google" open between tool calls, which are minutes apart while the model
+// thinks; Node's 5 s default closed them under it (TASK-045: SSLEOFError on the next call)
+inner.keepAliveTimeout = 15 * 60_000;
 const proxy = http.createServer({ requestTimeout: 0, headersTimeout: 60_000 }, (req, res) => {
   const host = String(req.headers['x-forwarded-host'] ?? '').toLowerCase();   // gog's relay mode
   handle(req, res, host).catch((e) => { say({ error: (e as Error).message }); if (!res.headersSent) googleError(res, 500, 'relay: internal error'); });
@@ -228,8 +232,10 @@ const approvals = http.createServer(async (req, res) => {
   } else {
     h.state = 'done';   // taken before the call, so a double click cannot run it twice
     try {
-      const headers = { ...h.headers, authorization: `Bearer ${await accessToken()}` };
-      const r = await call(h.host, h.method, h.path, headers, h.body);
+      const token = await accessToken();
+      const body = batchWithToken(h.path, h.body, token);
+      const headers = { ...h.headers, authorization: `Bearer ${token}`, 'content-length': body.length };
+      const r = await call(h.host, h.method, h.path, headers, body);
       h.state = r.status < 300 ? 'done' : 'failed';
       h.result = r.status < 300 ? `Google: ${r.status}` : `Google: ${r.status} ${r.body.toString().slice(0, 200)}`;
     } catch (e) { h.state = 'failed'; h.result = (e as Error).message; }
