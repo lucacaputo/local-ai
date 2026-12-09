@@ -221,7 +221,8 @@ switch ($Action) {
   'status' {
     $state = Get-State
     if (-not $state -or $state -match 'Error') { "$name does not exist." } else {
-      $origin = Invoke-Quiet 'docker' @('inspect', '-f', '{{range .Config.Env}}{{println .}}{{end}}', $name) | Select-String '^OPENCLAW_PUBLIC_ORIGIN=(.*)' | ForEach-Object { $_.Matches[0].Groups[1].Value }
+      # Invoke-Quiet returns one string: split it, or ^ would only match its first line
+      $origin = (Invoke-Quiet 'docker' @('inspect', '-f', '{{range .Config.Env}}{{println .}}{{end}}', $name)) -split "`n" | Select-String '^OPENCLAW_PUBLIC_ORIGIN=(.*)' | ForEach-Object { $_.Matches[0].Groups[1].Value.Trim() }
       "$name`: $state, $origin, volume $volume, image $((Invoke-Quiet 'docker' @('inspect', '-f', '{{.Image}}', $name)).Substring(7, 12)); gate $gate`: $(Get-State $gate)"
       $r = Get-State $relay; $g = Get-State $gws
       if ($r -match '^[a-z]+$' -or $g -match '^[a-z]+$') { "Google: relay $relay`: $r, approvals http://127.0.0.1:$ApprovalsPort; workspace-mcp $gws`: $g" }

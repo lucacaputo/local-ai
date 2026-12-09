@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-08 23:45'
-updated_date: '2026-12-09 00:06'
+updated_date: '2026-12-09 00:10'
 labels: []
 milestone: m-6
 dependencies:
@@ -58,6 +58,8 @@ TASK-045 accepted m-5 on a setup that exists only as a trial: spike\task-044\tri
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-09 implemented as planned. Moved: guard -> sandbox/guard (baked at /etc/openclaw/plugins/local-ai-guard), relay -> sandbox/google/relay (own image local-ai/google-relay), workspace-mcp -> sandbox/google/workspace-mcp (bake-off tool set, relay proxy and CA in the image, label local-ai.workspace-mcp, pinned in versions.psd1, checked by install.ps1), make-certs.py -> sandbox/google, google-consent.ps1 -> scripts/google-connect.ps1. config/openclaw.json5 = trial config without mcp; config/openclaw.google.json5 adds it by $include. sandbox.ps1: build builds 4 images; start starts relay + workspace-mcp + overlay config only when the user has a Google sign-in; stop/reset/status cover them; -ApprovalsPort/-ApprovalsTailnetPort. spike trial.ps1 scripts are pointers; spike/task-044/openclaw.trial.json5 removed. Docs: README, docs/google-app.md, bench README/comments, doc-004 section 'Google route and browser guard in the product (TASK-046, m-6)'.
 Checks: relay 8/8, guard 3/3, gate 12/12, bench 12/12 + typecheck; throwaway user t46 without Google (no Google containers, GATE_SERVICES empty, guard loaded, agent turn OK, no MCP failure; removed after, with its key and token); owner with Google (4 containers, gate google:8080,gws:8000, overlay config, approvals 200 on loopback and tailnet; from the sandbox approvals 403 via gate, unreachable direct; no Google token in sandbox or workspace-mcp volume); test-sandbox.ps1 all pass; bench fresh without --start (reset + plain start each): B2 it pass 119 s, B3 it pass 105 s, B6-mail it pass 23 s (D:\local-ai\scratch\agent-bench\task-046).
+
+2026-12-09 after the commit (recorded in TASK-047): sandbox.ps1 stop checked as well (AC3 had been checked on reset and start only): all four containers stop, the approval page stops answering, status reports relay and workspace-mcp as exited, start brings all four back.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
