@@ -3,7 +3,7 @@ id: doc-004
 title: Agent stack changes and decisions
 type: other
 created_date: '2026-11-08 17:38'
-updated_date: '2026-12-09 00:05'
+updated_date: '2026-12-09 00:47'
 ---
 # Agent stack changes and decisions
 
@@ -567,3 +567,38 @@ Since 2026-12-09, the TASK-044 trial's setup is how every sandbox starts. Nothin
   | B2 | Pass | 119 s | 1 of 11 (the relay held a move to the trash) |
   | B3 | Pass | 105 s | 2 of 11 (model slips) |
   | B6-mail | Pass | 23 s | 0 of 2 |
+
+## llama.cpp build for Qwen4 (TASK-048, m-9)
+
+Home PC, 2026-12-09. Qwen4-35B-A3B needs llama.cpp v1.1.1 or later (2026-12-04, PR #33626, architecture `qwen4exp`). v1.1.1 has no Windows binaries, so the candidate is the newest daily build, **b13083** (2026-12-08, CUDA 13.5). It includes two fixes to Qwen4's MTP (b13004, b13005) and a faster decode for a q8_0 cache (b13077). It is installed in `D:\local-ai\bin\llama.cpp-b13083`, beside b11719, with the archive hashes checked against the release. The stack still runs b11719.
+
+**Flags:** every flag in `config/llama-swap.yaml` works on b13083. Only `--defrag-thold` is gone, and we don't use it. The new build adds experimental server tools (a shell, file editing, MCP, a peer-to-peer tunnel). All are off by default and we set none of them.
+
+**Qwen3.8 27B, production flags on both builds** (TASK-033's bench, median of 3, the stack down):
+
+| | b11719 | b13083 |
+|---|---|---|
+| Coder (160K, 2 slots, MTP 3): VRAM | 31,114 MiB | 30,284 MiB |
+| Coder: short code / short thinking | 149.8 / 146.9 tok/s | 154.5 / 152.4 tok/s |
+| Coder: 94K prompt, prompt / output | 2,069 / 95.2 tok/s | 2,426 / 99.8 tok/s |
+| Coder: 160K prompt, prompt / output (total) | 1,533 / 80.7 tok/s (121 s) | 1,978 / 82.4 tok/s (97 s) |
+| Coder: two requests at once, main / second | 12.3 s / 3.2 s | 11.4 s / 3.1 s |
+| Vision (128K, 2 slots, projector): VRAM | 30,766 MiB | 29,944 MiB |
+| Vision: 129K prompt, prompt / output (total) | 1,731 / 80.4 tok/s (90 s) | 2,169 / 90.5 tok/s (73 s) |
+| Load time, coder / vision | 14.8 / 20.4 s | 13.9 / 16.3 s |
+
+**Behaviour, both builds the same:**
+- The patched chat template takes a later system message.
+- A tool call and its result round trip works.
+- `reasoning_effort` low and high both answer right, and high thinks longer. At low, b13083 thought for 1,182 tokens on the test question, against 635 on b11719.
+- TASK-039's 13 vision questions: all right on both builds.
+
+**The three clients on b13083** (the stack's own llama-swap pointed at it for the test, then put back):
+- Claude Code t1: pass, 52 s, 11 tool calls, none failed.
+- OpenCode t1: pass, 19 s, 12 tool calls, none failed.
+- OpenClaw B6-mail (used sandbox): pass, 61 s.
+
+**For the owner to choose:**
+- **Recommended: move everything to b13083.** It is faster at every prompt size, uses about 0.8 GB less VRAM (more room for windows or a second model in the hybrid, TASK-054), and is the build Qwen4 needs anyway.
+- The change: `versions.psd1` LlamaCpp (build, two archives with hashes, CUDA 13.5), `config/llama-swap.yaml` (the `llama-server` path), and `ai-up`'s VRAM thresholds, which can stay as they are.
+- **The alternative:** keep b11719 for Qwen3.8 and run Qwen4 on b13083 in its own llama-swap entry. Nothing measured here argues for it.
