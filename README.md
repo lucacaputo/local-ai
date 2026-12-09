@@ -20,7 +20,7 @@ Background and the reasons behind each choice: the PRD (`backlog/docs/doc-0001-P
 
 ## Requirements
 
-Windows 11, an NVIDIA GPU with about 30 GB of free VRAM for `local-coder` (with its caches and the MTP draft it uses 29.4 GB; built and measured on a 32 GB RTX 5090), a current NVIDIA driver (CUDA 12.8 or newer, compute capability 12.0), PowerShell 5.1, Node.js 22.18 or newer (for OpenCode), and a Claude subscription logged in to Claude Code. `install.ps1` installs everything else. The agent sandboxes (m-5) also need Docker Desktop with the WSL2 backend, which `install.ps1` checks but does not install.
+Windows 11, an NVIDIA GPU with about 30 GB of free VRAM for `local-coder` (with its caches and the MTP draft it uses 29.4 GB; built and measured on a 32 GB RTX 5090), a current NVIDIA driver (CUDA 13.0 or newer, compute capability 12.0), PowerShell 5.1, Node.js 22.18 or newer (for OpenCode), and a Claude subscription logged in to Claude Code. `install.ps1` installs everything else. The agent sandboxes (m-5) also need Docker Desktop with the WSL2 backend, which `install.ps1` checks but does not install.
 
 ## Install (once)
 
@@ -129,20 +129,20 @@ The source of truth is `scripts/versions.psd1`. These passed the acceptance runs
 
 | Component | Version |
 |---|---|
-| llama.cpp | b11719, `win-cuda-13.4-x64` plus cudart |
+| llama.cpp | b13083, `win-cuda-13.5-x64` plus cudart (TASK-048, TASK-055) |
 | llama-swap | v265 |
 | LiteLLM | 1.106.0 (Python 3.12) |
 | uv | 0.13.1 |
 | Tailscale | 1.104.1 |
 | OpenCode | 1.19.3 (npm `opencode-ai`; the same pin on the Mac) |
 | Models | Qwen3.8-27B-UD-Q6_K.gguf (unsloth) |
-| NVIDIA driver | 617.42 (not installed by the scripts) |
+| NVIDIA driver | 621.40, CUDA 13.5 (not installed by the scripts; CUDA 13.0 or later needed) |
 | Claude Code | 2.1.302 (client, not pinned) |
 | Node.js | 22.19.0 (for OpenCode, not installed by the scripts) |
 | Docker Desktop | 4.98.0 (agent sandboxes, not installed by the scripts) |
 | OpenClaw | 2026.9.36, extended-stable (official image `-browser` with Chromium 1243, pinned by digest in `sandbox/Dockerfile`) |
 
-Changing a pin means changing the version and the hash in `versions.psd1`, rerunning `install.ps1`, and updating the folder names in `config/llama-swap.yaml` and `scripts/ai-up.ps1`, which refer to `llama.cpp-b11719` and `llama-swap-v265`.
+Changing a pin means changing the version and the hash in `versions.psd1`, rerunning `install.ps1`, and updating the folder names in `config/llama-swap.yaml` and `scripts/ai-up.ps1`, which refer to `llama.cpp-b13083` and `llama-swap-v265`.
 
 ## Troubleshooting
 

@@ -25,7 +25,7 @@ $swapUrl = 'http://127.0.0.1:8080'
 $routerUrl = 'http://127.0.0.1:4000'
 
 # 1. installed?
-foreach ($need in @($swapExe, (Join-Path $root 'bin\llama.cpp-b11719\llama-server.exe'), (Join-Path $root 'litellm-venv\Scripts\litellm.exe'), (Join-Path $root 'models\Qwen3.8-27B-UD-Q6_K.gguf'))) {
+foreach ($need in @($swapExe, (Join-Path $root 'bin\llama.cpp-b13083\llama-server.exe'), (Join-Path $root 'litellm-venv\Scripts\litellm.exe'), (Join-Path $root 'models\Qwen3.8-27B-UD-Q6_K.gguf'))) {
   if (-not (Test-Path $need)) { throw "Missing $need. Run scripts\install.ps1 first." }
 }
 if (-not (Get-LocalAiSecret)) { throw 'No router key yet. Run scripts\init-secrets.ps1 first.' }

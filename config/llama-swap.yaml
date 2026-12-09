@@ -10,7 +10,7 @@ startPort: 10001
 
 macros:
   llama-server: >
-    ${env.LOCAL_AI_ROOT}\bin\llama.cpp-b11719\llama-server.exe
+    ${env.LOCAL_AI_ROOT}\bin\llama.cpp-b13083\llama-server.exe
     --host 127.0.0.1 --port ${PORT}
   # 160K context (TASK-020, TASK-036). Keep in sync with CLAUDE_CODE_MAX_CONTEXT_TOKENS in claude-settings.json
   # and the context limit in opencode.json.

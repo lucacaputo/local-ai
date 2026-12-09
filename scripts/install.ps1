@@ -205,7 +205,7 @@ function Install-Archive($Spec, [string]$TargetDir) {
 
 $llamaDir = Join-Path $bin $v.LlamaCpp.Dir
 $llamaBuild = $v.LlamaCpp.Build.TrimStart('b')
-Step "llama.cpp $($v.LlamaCpp.Build) (CUDA 13.4)" {
+Step "llama.cpp $($v.LlamaCpp.Build) (CUDA $($v.LlamaCpp.Cuda))" {
   $exe = Join-Path $llamaDir 'llama-server.exe'
   (Test-Path $exe) -and ((Invoke-Native $exe @('--version')).Output -match "build $llamaBuild\b")
 } {

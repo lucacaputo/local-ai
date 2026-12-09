@@ -3,7 +3,7 @@ id: doc-004
 title: Agent stack changes and decisions
 type: other
 created_date: '2026-11-08 17:38'
-updated_date: '2026-12-09 00:47'
+updated_date: '2026-12-09 06:14'
 ---
 # Agent stack changes and decisions
 
@@ -602,3 +602,5 @@ Home PC, 2026-12-09. Qwen4-35B-A3B needs llama.cpp v1.1.1 or later (2026-12-04, 
 - **Recommended: move everything to b13083.** It is faster at every prompt size, uses about 0.8 GB less VRAM (more room for windows or a second model in the hybrid, TASK-054), and is the build Qwen4 needs anyway.
 - The change: `versions.psd1` LlamaCpp (build, two archives with hashes, CUDA 13.5), `config/llama-swap.yaml` (the `llama-server` path), and `ai-up`'s VRAM thresholds, which can stay as they are.
 - **The alternative:** keep b11719 for Qwen3.8 and run Qwen4 on b13083 in its own llama-swap entry. Nothing measured here argues for it.
+
+**Chosen (2026-12-09):** the owner moved everything to b13083 (TASK-055). `versions.psd1` pins b13083 with CUDA 13.5 and the release hashes; the minimum driver CUDA version went from 12.8 to 13.0. This supersedes the llama.cpp pin in decision-002; its rule that `versions.psd1` is the single source of truth stands.

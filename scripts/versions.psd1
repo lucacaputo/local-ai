@@ -2,16 +2,18 @@
 # Bump deliberately: change the version AND the hash, then rerun install.ps1.
 @{
   LlamaCpp = @{
-    Build   = 'b11719'
-    Archive = 'llama-b11719-bin-win-cuda-13.4-x64.zip'
-    Sha256  = '926257ef2132133e7630e7062e28a6f13e621f17a36770b04c695c0d14e27578'
-    Url     = 'https://github.com/ggml-org/llama.cpp/releases/download/b11719/llama-b11719-bin-win-cuda-13.4-x64.zip'
+    # b13083 (TASK-048, TASK-055): Qwen4-35B-A3B needs v1.1.1+; faster than b11719 on Qwen3.8 with 0.8 GB less VRAM
+    Build   = 'b13083'
+    Cuda    = '13.5'
+    Archive = 'llama-b13083-bin-win-cuda-13.5-x64.zip'
+    Sha256  = '4e3e1c82c8f9ff1ee37ed28a08c266b671462c4343e9c994b8b27363797474dc'
+    Url     = 'https://github.com/ggml-org/llama.cpp/releases/download/b13083/llama-b13083-bin-win-cuda-13.5-x64.zip'
     CudaRt  = @{
-      Archive = 'cudart-llama-bin-win-cuda-13.4-x64.zip'
-      Sha256  = '738f8c251ac22b70c3ae6f83a10cf222725df0395246a2cf58f32bdb85fbe668'
-      Url     = 'https://github.com/ggml-org/llama.cpp/releases/download/b11719/cudart-llama-bin-win-cuda-13.4-x64.zip'
+      Archive = 'cudart-llama-bin-win-cuda-13.5-x64.zip'
+      Sha256  = 'c2bf4cc202bfbaaa7a0b75f5082457c3811326947bb216059b72839d844e9cba'
+      Url     = 'https://github.com/ggml-org/llama.cpp/releases/download/b13083/cudart-llama-bin-win-cuda-13.5-x64.zip'
     }
-    Dir     = 'llama.cpp-b11719'   # config\llama-swap.yaml refers to this folder
+    Dir     = 'llama.cpp-b13083'   # config\llama-swap.yaml and scripts\ai-up.ps1 refer to this folder
   }
   LlamaSwap = @{
     Version = 'v265'
@@ -50,6 +52,6 @@
       Sha256 = 'cbb841a9ee0636b2ec172f5bb8df2ea8dfeb01e90fe7c6126581d662a0b4e43e'
     }
   )
-  MinCudaVersion = '12.8'
+  MinCudaVersion = '13.0'   # the llama.cpp build is CUDA 13.5; CUDA 13 minor-version compatibility
   MinComputeCapability = '12.0'   # Blackwell (sm_120)
 }
