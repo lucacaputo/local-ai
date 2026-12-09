@@ -37,6 +37,9 @@ models:
       ${llama-server}
       -m ${env.LOCAL_AI_ROOT}\models\Qwen3.8-27B-UD-Q6_K.gguf
       --jinja -c ${ctx} -ngl 99 -fa on
+      # read the weights into memory instead of mapping the file: the mapped GGUF kept about 20 GB of RAM in use
+      # while loaded; -lm none frees it, loads faster and uses the same VRAM (TASK-049)
+      -lm none
       # 2 slots: a background request no longer waits behind a long generation (TASK-005 measurement)
       --parallel 2 -kvu
       --cache-type-k q8_0 --cache-type-v q8_0
@@ -62,6 +65,7 @@ models:
       # at least 2,048 tokens per image: the default (~1,050 for a 1280x800 screenshot) misread 10 px text
       --image-min-tokens 2048
       --jinja -c 131072 -ngl 99 -fa on
+      -lm none
       --parallel 2 -kvu
       --cache-type-k q8_0 --cache-type-v q8_0
       --spec-type draft-mtp --spec-draft-n-max 3 --spec-draft-type-k q8_0 --spec-draft-type-v q8_0
