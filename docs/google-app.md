@@ -48,12 +48,13 @@ The console's labels below are the English ones; the Italian console shows the s
 Until the web page exists (m-6), this is done on the PC, for the owner:
 
 ```powershell
-spike\task-043\google-consent.ps1 -Account you@gmail.com   # opens the browser on this PC
+scripts\google-connect.ps1 -Account you@gmail.com   # opens the browser on this PC
 ```
 
 It takes the newest client file from Downloads, asks for the scopes above, and keeps the client and the
 user's refresh token in Credential Manager only (`local-ai/google-client`, `local-ai/google-<user>-refresh`).
-`spike\task-043\trial.ps1` then hands them to that user's Google containers (decision-016).
+The next `scripts\sandbox.ps1 start` hands them to that user's Google containers (decision-016): the relay gets
+the token, workspace-mcp only placeholders.
 
 What the user sees:
 

@@ -3,7 +3,7 @@ id: doc-004
 title: Agent stack changes and decisions
 type: other
 created_date: '2026-11-08 17:38'
-updated_date: '2026-12-08 23:41'
+updated_date: '2026-12-09 00:05'
 ---
 # Agent stack changes and decisions
 
@@ -246,7 +246,7 @@ OpenClaw accepts a verified identity from a trusted proxy in front of it. With a
 - **Google: a hard gate in the relay.**
   - The user's relay (`openclaw-<user>-google`) is the only holder of the Google token.
   - workspace-mcp reaches Google only through it. The relay ends workspace-mcp's TLS with a per-user CA that only workspace-mcp trusts, limited to `googleapis.com`, and whose key is not kept. workspace-mcp holds placeholder credentials.
-  - **Held calls** (rules in `spike/task-044/relay/rules.ts`; batches are checked call by call, bodies included):
+  - **Held calls** (rules in `sandbox/google/relay/rules.ts`; batches are checked call by call, bodies included):
     - sending mail, `drafts.send` included;
     - deleting or trashing mail, Drive files (including `PATCH {"trashed": true}`) and calendar events;
     - sharing Drive files and calendars;
@@ -517,8 +517,8 @@ Home PC, 2026-12-08/09:
   - The model then used `curl --noproxy '*'`, which works only because the bench joins the sandbox to the fixture network. In a used sandbox the model also wrote that trick into its `AGENTS.md` and `memory/`. Bench results for web tasks are slightly easier than the real thing.
 - **Not needed:** lean mode, a smaller context window and a lower effort setting. With the tool list above, no run overflowed its context after round 1, and none took longer than 10 minutes.
 
-**Final configuration** (the trial's, to move into the image and `sandbox.ps1` when the trial becomes the product):
-- **OpenClaw** (`spike/task-044/openclaw.trial.json5`):
+**Final configuration** (the trial's; since TASK-046 the product's, see the next section):
+- **OpenClaw** (`config/openclaw.json5`, and `config/openclaw.google.json5` for the Google server):
   - The model is `local/local-coder-vision`, with a 131072-token window, `maxTokens` 32000, reasoning on and a 600 s timeout.
   - `tools.allow`: `ls`, `read`, `write`, `edit`, `apply_patch`, `exec`, `process`, `web_fetch`, `browser`, `view_image`, `ask_user`, `session_status` and `google__*`.
   - `toolSearch` is off. `exec` runs in the container without asking.
@@ -526,8 +526,44 @@ Home PC, 2026-12-08/09:
   - Plugins: `browser`, `bundle-mcp` and `local-ai-guard`; memory slot `none`.
   - MCP server `google` at `http://gws:8000/mcp`.
   - Every proxy setting goes to the gate.
-- **workspace-mcp 2.2.0** (`spike/task-044/trial.ps1`):
+- **workspace-mcp 2.2.0** (`sandbox/google/workspace-mcp/Dockerfile`):
   - Options: `--single-user --tool-tier complete --tools gmail calendar drive docs sheets`.
-  - `--disabled-tools`: every complete-tier tool except `create_sheet`. The result is the extended tier plus `create_sheet`.
+  - `--disabled-tools`: the tools the complete tier adds, except `create_sheet`. The result is the extended tier plus `create_sheet`.
   - Its Google calls go through the user's relay, which holds risky calls whatever tools are on (decision-017).
 - **Relay:** as in the TASK-044 trial, plus the keep-alive and batch-token fixes above.
+
+## Google route and browser guard in the product (TASK-046, m-6)
+
+Since 2026-12-09, the TASK-044 trial's setup is how every sandbox starts. Nothing changed in how it behaves; only where it lives and what starts it.
+
+| Piece | Trial (TASK-043/044) | Product |
+|---|---|---|
+| OpenClaw config | `spike/task-044/openclaw.trial.json5`, copied over the image's after start | `config/openclaw.json5` (guard, MCP client, `google__*` in the tool list) and `config/openclaw.google.json5` (`$include` of the first, plus the Google server), both baked read-only into the image |
+| Browser guard | `spike/task-044/guard`, copied in after start | `sandbox/guard`, baked read-only at `/etc/openclaw/plugins/local-ai-guard` |
+| Relay | `spike/task-044/relay`, bind-mounted into the gate image | `sandbox/google/relay`, its own image `local-ai/google-relay` |
+| workspace-mcp | `spike/task-043/workspace-mcp`, tool list and relay settings on the command line | `sandbox/google/workspace-mcp`, `local-ai/workspace-mcp`, all of it in the image; pinned in `versions.psd1` and checked by `install.ps1` |
+| Google sign-in | `spike/task-043/google-consent.ps1` | `scripts/google-connect.ps1` (same Credential Manager entries) |
+| Start, stop, reset | `spike/task-044/trial.ps1` | `scripts/sandbox.ps1` |
+
+- **A user who has connected Google** (Credential Manager holds `local-ai/google-client`, `local-ai/google-<user>-refresh` and `-account`):
+  - `sandbox.ps1 start` makes new certificates, rebuilds workspace-mcp's volume with placeholders only, and starts the relay, then workspace-mcp, then the sandbox with `OPENCLAW_CONFIG_PATH=/etc/openclaw/openclaw.google.json5`.
+  - The gate lets the sandbox reach `google:8080` and `gws:8000`.
+  - The approval page is on `127.0.0.1:18790` and the tailnet on 8445 (`-ApprovalsPort`, `-ApprovalsTailnetPort` for other users).
+  - `stop`, `reset` and `status` cover both containers. `reset` deletes their volumes as well; the sign-in stays in Credential Manager, so the next start brings everything back.
+- **A user who has not:** the sandbox runs `openclaw.json5`, with no Google containers and no Google services in the gate. The Google server is left out of that config on purpose: with the server in the config but absent, the agent still worked, but each turn lost about 5 s trying to reach it and logged a failure (checked on OpenClaw 2026.9.36).
+- **The spike scripts:** `spike/task-044/trial.ps1` now just runs `sandbox.ps1` and says it is retired. `spike/task-043/trial.ps1` only says so. The trial versions are in git history.
+
+**Checks (home PC, 2026-12-09):**
+- Unit tests: relay 8, guard 3, gate 12, bench 12; the bench type-checks.
+- A throwaway user without Google: no Google containers, an empty `GATE_SERVICES`, the guard loaded, and an agent turn answered with no MCP failure in the log.
+- The owner, with Google: four containers. The gate allows `google:8080,gws:8000`, and the approval page answers on loopback and the tailnet.
+  - From the sandbox, the approval page is refused through the gate (403) and unreachable directly.
+  - No Google token in the sandbox or in workspace-mcp's volume, which holds the placeholders.
+- `scripts\test-sandbox.ps1`: all checks pass.
+- Bench, fresh sandbox (each a `reset` and a plain `sandbox.ps1 start`, without `--start`), in Italian:
+
+  | Task | Result | Time | Failed tool calls |
+  |---|---|---|---|
+  | B2 | Pass | 119 s | 1 of 11 (the relay held a move to the trash) |
+  | B3 | Pass | 105 s | 2 of 11 (model slips) |
+  | B6-mail | Pass | 23 s | 0 of 2 |

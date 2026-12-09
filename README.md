@@ -20,7 +20,7 @@ Background and the reasons behind each choice: the PRD (`backlog/docs/doc-0001-P
 
 ## Requirements
 
-Windows 11, an NVIDIA GPU with about 30 GB of free VRAM for `local-coder` (with its caches and the MTP draft it uses 29.4 GB; built and measured on a 32 GB RTX 5090), a current NVIDIA driver (CUDA 12.8 or newer, compute capability 12.0), PowerShell 5.1, Node.js 22.18 or newer (for OpenCode), and a Claude subscription logged in to Claude Code. `install.ps1` installs everything else. The agent sandboxes (m-5, in progress) also need Docker Desktop with the WSL2 backend, which `install.ps1` checks but does not install.
+Windows 11, an NVIDIA GPU with about 30 GB of free VRAM for `local-coder` (with its caches and the MTP draft it uses 29.4 GB; built and measured on a 32 GB RTX 5090), a current NVIDIA driver (CUDA 12.8 or newer, compute capability 12.0), PowerShell 5.1, Node.js 22.18 or newer (for OpenCode), and a Claude subscription logged in to Claude Code. `install.ps1` installs everything else. The agent sandboxes (m-5) also need Docker Desktop with the WSL2 backend, which `install.ps1` checks but does not install.
 
 ## Install (once)
 
@@ -68,15 +68,17 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/ai-down.ps1
 - **Permissions.** Edits go through without a prompt. Shell commands ask, except read-only ones and test runs (`git status`, `git diff`, `git log`, `git show`, `ls`, `pwd`, `npm test`, `node --test`, and on the PC, where the shell is PowerShell, `Get-ChildItem`, `Get-Content`, `Get-Item`, `Get-Location`, `Test-Path`, `Resolve-Path`, `Select-String`, `Select-Object`, `Measure-Object` and their usual aliases). Each part of a pipe is checked on its own, and a command with a `{ }` script block always asks. Web fetch is denied. `opencode-local.ps1 --auto` approves the asks for that session; what is denied stays denied.
 - **Skills.** OpenCode also loads the skills in `~/.claude/skills`. The eight that need Claude-only tools (built-in-browser, chrome-browser, computer-use, deep-research, docs, google-workspace, import-memory, morning) are denied by name. The file skills (docx, pdf, pptx, xlsx, skill-creator) and the project's own skills still load. A newly synced Claude-only skill shows up until it is added to `permission.skill`.
 
-## Agent sandbox (m-5, in progress)
+## Agent sandbox (m-5)
 
 Each user's agent is OpenClaw in its own Linux container (decision-010, decision-011), built from `sandbox/Dockerfile`: OpenClaw's official image with Chromium, plus Python with openpyxl, python-docx and pypdf from a hash-locked `sandbox/requirements.txt`. One user, the owner, for now.
 
 ```powershell
-scripts\sandbox.ps1 build            # build local-ai/sandbox and local-ai/sandbox-gate (install.ps1 does this when Docker Desktop runs)
-scripts\sandbox.ps1 start            # (re)create and start openclaw-owner and its gate; the volume keeps logins, files and history
+scripts\sandbox.ps1 build            # build the sandbox, gate, Google relay and workspace-mcp images (install.ps1 does this when Docker Desktop runs)
+scripts\google-connect.ps1           # once, optional: connect the owner's Google account (docs/google-app.md)
+scripts\sandbox.ps1 start            # (re)create and start openclaw-owner, its gate and, once Google is connected, its Google containers
+                                     # the volume keeps logins, files and history
 scripts\sandbox.ps1 token            # copy the Control UI token to the clipboard (cleared after 60 s)
-scripts\sandbox.ps1 stop             # stop them; reset deletes the volume as well
+scripts\sandbox.ps1 stop             # stop them; reset deletes the volumes as well (the Google sign-in is kept)
 scripts\sandbox.ps1 revoke           # the router stops taking the sandbox's key at once; start issues a new one
 scripts\test-sandbox.ps1 [-Revoke]   # check what the sandbox reaches and what it must not (TASK-042)
 ```
@@ -94,7 +96,12 @@ scripts\test-sandbox.ps1 [-Revoke]   # check what the sandbox reaches and what i
   - the router knows it only by its hash (`D:\local-ai\sandbox-keys.json`);
   - a request that came through a gate is never let in by Tailscale identity or the master key.
 - **Access.** The gate publishes the gateway on the PC's loopback (`127.0.0.1:18789`) and, by `tailscale serve`, at `https://<pc>.<tailnet>.ts.net:8443` for the Control UI. HTTPS needs Serve enabled on the tailnet once (the script prints the link), and the tailnet policy must grant `tcp:8443` (see Security). The gate's address on the sandbox network is the gateway's only trusted proxy. A new browser asks for the token, then waits for a one-time device approval on the PC: `docker exec openclaw-owner node /app/openclaw.mjs devices list`, then `... devices approve <request>`. The token and the sandbox's key reach the container as environment variables from Credential Manager; anyone who can run `docker inspect` on the PC can read them.
-- **Google (decision-016; trial in TASK-043).** The install's own Google app is set up once in the Google Cloud console: [docs/google-app.md](docs/google-app.md). The agent's Google tools are workspace-mcp in a container of each user's own, outside the sandbox, so the sandbox never holds a Google token. Until m-6 the trial scripts in `spike\task-043\` connect the owner's account (`google-consent.ps1`) and start the Google containers (`trial.ps1`; `-Stop` puts the sandbox back to its image's own config).
+- **Google (decision-016/017, optional).** The install's own Google app is set up once in the Google Cloud console: [docs/google-app.md](docs/google-app.md). `scripts\google-connect.ps1` connects a user's account (one consent on the PC; the refresh token stays in Credential Manager). From then on `sandbox.ps1 start` also starts two containers of that user's own, outside the sandbox:
+  - **workspace-mcp** (`openclaw-owner-gws`, `sandbox/google/workspace-mcp`): the agent's Google tools (Gmail, Calendar, Drive, Docs, Sheets), with placeholder credentials only.
+  - **The relay** (`openclaw-owner-google`, `sandbox/google/relay`): the only holder of the Google token. It puts the token on each call, and holds sending, deleting, sharing and mail settings until the user approves them on its page: `http://127.0.0.1:18790` on the PC, `https://<pc>.<tailnet>.ts.net:8445` on the tailnet (the tailnet policy must grant `tcp:8445`).
+
+  The sandbox then runs `config/openclaw.google.json5` (the base config plus the Google server); without Google it runs `config/openclaw.json5` and has no Google tools.
+- **Browser guard.** `local-ai-guard` (`sandbox/guard`), baked into the image, asks the user before browser actions that submit, buy, post, delete or sign in (decision-017).
 - **Startup.** The image's own entrypoint runs `openclaw doctor --fix`, which needs a writable config; the sandbox starts the gateway directly. After changing the OpenClaw version, run doctor once with the config writable.
 
 ## Where things live

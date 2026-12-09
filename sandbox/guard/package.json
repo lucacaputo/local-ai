@@ -1,0 +1,14 @@
+{
+  "name": "local-ai-guard",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "openclaw": {
+    "extensions": [
+      "./guard.ts"
+    ]
+  },
+  "scripts": {
+    "test": "node --test guard-rules.test.ts"
+  }
+}

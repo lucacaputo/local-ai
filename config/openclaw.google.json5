@@ -1,0 +1,15 @@
+// The sandbox's OpenClaw config for a user who has connected Google (decision-016, TASK-046): openclaw.json5 plus the
+// Google tools. scripts\sandbox.ps1 start points OPENCLAW_CONFIG_PATH here when the user has a Google sign-in in
+// Credential Manager (scripts\google-connect.ps1). Without the server in the config, a user without Google loses no
+// time on each turn trying to reach it. Baked read-only into the image next to openclaw.json5.
+{
+  $include: "./openclaw.json5",
+
+  // workspace-mcp in the user's own container (sandbox/google/workspace-mcp), reached through the gate (GATE_SERVICES
+  // gws:8000); its Google calls go through the user's relay, which holds risky ones for the user's approval (decision-017)
+  mcp: {
+    servers: {
+      google: { url: "http://gws:8000/mcp", transport: "streamable-http", connectionTimeoutMs: 30000, requestTimeoutMs: 120000 },
+    },
+  },
+}

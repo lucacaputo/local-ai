@@ -1,8 +1,7 @@
 // OpenClaw in a user's sandbox container (decision-010, decision-011, TASK-041). One turn per run, in a new session,
 // with `openclaw agent --message ... --json` through docker exec. A fresh sandbox is a reset and a new start through
-// scripts\sandbox.ps1, or through --start (a script taking -User, e.g. spike\task-044\trial.ps1, so the Google
-// containers, the trial config and the guard come back); the container joins the fixture network so the .test sites
-// resolve.
+// scripts\sandbox.ps1 (which brings back the user's Google containers when the user has connected Google), or through
+// --start (another script taking -User); the container joins the fixture network so the .test sites resolve.
 import { execFile, execFileSync, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';

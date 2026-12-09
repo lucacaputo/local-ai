@@ -1,9 +1,10 @@
-# TASK-043 trial: one Google consent for a user's agent, on this PC (a Desktop OAuth client, loopback redirect,
-# PKCE). Opens the browser, waits for Google to redirect back to a one-time listener on 127.0.0.1, exchanges the
-# code and keeps the refresh token in Credential Manager only; nothing secret is printed.
-# The scopes cover both trial routes (gog through the relay, workspace-mcp), so one consent serves both.
+# Connects a user's agent to their Google account (decision-016, TASK-043, TASK-046): one consent on this PC (the
+# install's Desktop OAuth client, docs\google-app.md; loopback redirect, PKCE). Opens the browser, waits for Google to
+# redirect back to a one-time listener on 127.0.0.1, exchanges the code and keeps the refresh token in Credential
+# Manager only; nothing secret is printed. The next scripts\sandbox.ps1 start -User <user> starts that user's Google
+# containers (the relay and workspace-mcp).
 #
-#   spike\task-043\google-consent.ps1 [-ClientJson <client_secret_*.json>] [-User owner] [-Account <gmail address>]
+#   scripts\google-connect.ps1 [-ClientJson <client_secret_*.json>] [-User owner] [-Account <gmail address>]
 #
 # Credential Manager: local-ai/google-client (the client JSON), local-ai/google-<user>-refresh (the refresh token).
 param(
@@ -13,7 +14,7 @@ param(
   [int]$TimeoutSec = 600
 )
 $ErrorActionPreference = 'Stop'
-. "$PSScriptRoot\..\..\scripts\lib\secrets.ps1"
+. "$PSScriptRoot\lib\secrets.ps1"
 
 if (-not $ClientJson) {
   # the newest Desktop client in Downloads
@@ -85,3 +86,4 @@ Set-LocalAiSecret (@{ account = $me.email; scopes = $tok.scope; consented = (Get
 "Consented:  $((Get-Date).ToUniversalTime().ToString('yyyy-MM-dd HH:mm')) UTC"
 "Scopes:     $(($tok.scope -split ' ' | ForEach-Object { $_ -replace '^https://www.googleapis.com/auth/', '' }) -join ', ')"
 "Stored in Credential Manager: local-ai/google-client, local-ai/google-$User-refresh, local-ai/google-$User-account."
+"Next: scripts\sandbox.ps1 start -User $User (starts the Google tools and the approval page)."

@@ -1,0 +1,11 @@
+{
+  "name": "local-ai-google-relay",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "test": "node --test rules.test.ts"
+  }
+}

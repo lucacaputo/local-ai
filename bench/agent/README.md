@@ -55,6 +55,9 @@ U2's conference is fixed in March 2027.
    and delete the JSON. The app is published, so the token does not expire after 7 days (D1, TASK-043); rerun the
    command without `--client` if it is ever revoked. The bench asks for full Gmail access (`mail.google.com`, to
    delete mail for good), which the agent's own sign-in does not have, so it is a consent of its own.
+3. The agent's own sign-in to the same test account, for the sandbox user the bench drives (`--user`, default owner):
+   `scripts\google-connect.ps1 -Account <test address>`. `scripts\sandbox.ps1 start` then starts that user's Google
+   containers (decision-016), and every fresh run gets them back.
 
 ## Running
 
@@ -62,7 +65,6 @@ U2's conference is fixed in March 2027.
 node bench\agent\run.ts --task B2 --lang it                          # OpenClaw, used sandbox
 node bench\agent\run.ts --task B3 --lang en --sandbox fresh --rep 2
 node bench\agent\run.ts --task U2 --lang it --driver oracle --out D:\local-ai\scratch\agent-bench\test-runs
-node bench\agent\run.ts --task B2 --lang it --sandbox fresh --start spike\task-044\trial.ps1   # fresh, with the Google trial
 npm test --prefix bench\agent; npm run typecheck --prefix bench\agent
 ```
 

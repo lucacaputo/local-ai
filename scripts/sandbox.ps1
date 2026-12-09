@@ -1,14 +1,23 @@
 # One user's agent sandbox (TASK-041, TASK-042, decision-010/011/015): an OpenClaw container from the repo's image,
 # with a named volume for its home folder (browser profile, files, OpenClaw state), on an internal Docker network
-# of its own with no route out. Its gate (sandbox/gate) is the only other container there: the web proxy, the
-# router pass, and the Control UI port, published on the host's loopback only; tailscale serve puts that on the
-# tailnet over HTTPS. Secrets come from Credential Manager and reach the containers as environment variables,
-# never on a command line or in a file; the router knows the sandbox's key only by its hash.
+# of its own with no route out. Its gate (sandbox/gate) is the only way out: the web proxy, the router pass, and the
+# Control UI port, published on the host's loopback only; tailscale serve puts that on the tailnet over HTTPS.
+# Secrets come from Credential Manager and reach the containers as environment variables or files in their own
+# volumes, never on a command line; the router knows the sandbox's key only by its hash.
 #
-#   scripts\sandbox.ps1 build                  build the images (local-ai/sandbox, local-ai/sandbox-gate)
-#   scripts\sandbox.ps1 start  [-User owner]   (re)create and start the gate and the sandbox; the volume is kept
-#   scripts\sandbox.ps1 stop   [-User owner]   stop them and take the sandbox off the tailnet
-#   scripts\sandbox.ps1 reset  [-User owner]   stop them and delete the volume: logins, files and history are gone
+# Google (decision-016/017, TASK-046), for a user who has connected it (scripts\google-connect.ps1): two more
+# containers on the sandbox network, and the sandbox runs config\openclaw.google.json5.
+#   relay  openclaw-<user>-google: the only holder of the user's Google token. On the default bridge for its approval
+#          page (127.0.0.1:-ApprovalsPort, and the tailnet on -ApprovalsTailnetPort) and, as "google", on the sandbox
+#          network (its proxy, :8080). It holds risky calls until the user approves them on that page.
+#   gws    openclaw-<user>-gws: workspace-mcp, the agent's Google tools, on the sandbox network only, with a placeholder
+#          sign-in; its Google calls go to the relay, which ends their TLS with a per-user CA only this container trusts.
+#
+#   scripts\sandbox.ps1 build                  build the images (local-ai/sandbox, -gate, google-relay, workspace-mcp)
+#   scripts\sandbox.ps1 start  [-User owner]   (re)create and start the containers; the home volume is kept
+#   scripts\sandbox.ps1 stop   [-User owner]   stop them and take the sandbox and approval page off the tailnet
+#   scripts\sandbox.ps1 reset  [-User owner]   remove them and delete the volumes: logins, files and history are gone
+#                                              (the Google sign-in stays in Credential Manager)
 #   scripts\sandbox.ps1 status [-User owner]
 #   scripts\sandbox.ps1 token  [-User owner]   copy the Control UI token to the clipboard (cleared after 60 s)
 #   scripts\sandbox.ps1 revoke [-User owner]   the router stops taking this sandbox's key now; start issues a new one
@@ -19,9 +28,11 @@ param(
   [ValidatePattern('^[a-z][a-z0-9-]{0,30}$')][string]$User = 'owner',
   [int]$Port = 18789,            # host loopback port of this user's gateway
   [int]$TailnetPort = 8443,      # HTTPS port on the tailnet
+  [int]$ApprovalsPort = 18790,   # host loopback port of this user's Google approval page
+  [int]$ApprovalsTailnetPort = 8445,
   [string]$Memory = '4g',
-  # containers on the sandbox network the gate lets the sandbox reach, "<host>:<port>" (TASK-043 trial: the Google
-  # relay and MCP server, spike\task-043\trial.ps1)
+  # more containers on the sandbox network the gate lets the sandbox reach, "<host>:<port>" (the Google ones are added
+  # by themselves)
   [ValidatePattern('^[a-z0-9][a-z0-9.-]*:\d+$')][string[]]$Services = @()
 )
 $ErrorActionPreference = 'Stop'
@@ -30,14 +41,21 @@ $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
 $image = 'local-ai/sandbox'
 $gateImage = 'local-ai/sandbox-gate'
+$relayImage = 'local-ai/google-relay'
+$gwsImage = 'local-ai/workspace-mcp'
 $name = "openclaw-$User"
 $gate = "openclaw-$User-gate"
+$relay = "openclaw-$User-google"
+$gws = "openclaw-$User-gws"
 $network = "openclaw-$User-net"
 $volume = "openclaw-$User-home"
+$relayVol = "openclaw-$User-google"
+$gwsVol = "openclaw-$User-gws"
 $tokenTarget = "local-ai/sandbox-$User-token"
 $keyTarget = "local-ai/sandbox-$User-router"
 $keysFile = Join-Path (Get-AiRoot) 'sandbox-keys.json'   # read by config\custom_auth.py (LOCAL_AI_SANDBOX_KEYS)
 $ts = Get-TailscaleExe
+$hardening = @('--security-opt', 'no-new-privileges', '--cap-drop', 'ALL', '--label', "local-ai.user=$User")
 
 function Invoke-Docker([string[]]$Arguments) {
   $out = Invoke-Quiet 'docker' $Arguments
@@ -59,9 +77,9 @@ function Set-KeyHash([string]$Hash) {
 }
 function Test-Tailnet { (Test-Path $ts) -and ((Invoke-Quiet $ts @('status')) -notmatch 'Logged out|stopped') }
 # tailscale serve waits forever when HTTPS is not enabled on the tailnet; give up after 15 s and show its message.
-function Publish-Tailnet {
-  $out = Join-Path $env:TEMP "sandbox-serve-$User.txt"
-  $p = Start-Process $ts -ArgumentList 'serve', '--bg', "--https=$TailnetPort", "http://127.0.0.1:$Port" -RedirectStandardOutput $out -RedirectStandardError "$out.err" -WindowStyle Hidden -PassThru
+function Publish-Tailnet([int]$HttpsPort, [int]$LocalPort) {
+  $out = Join-Path $env:TEMP "sandbox-serve-$User-$HttpsPort.txt"
+  $p = Start-Process $ts -ArgumentList 'serve', '--bg', "--https=$HttpsPort", "http://127.0.0.1:$LocalPort" -RedirectStandardOutput $out -RedirectStandardError "$out.err" -WindowStyle Hidden -PassThru
   if (-not $p.WaitForExit(15000)) {
     $p | Stop-Process -Force
     Write-Warning "Not published on the tailnet: $((Get-Content $out, "$out.err" -Raw -ErrorAction SilentlyContinue) -join ' ')"
@@ -69,9 +87,65 @@ function Publish-Tailnet {
   }
   $true
 }
+function Unpublish-Tailnet {
+  if (Test-Tailnet) { foreach ($p in $TailnetPort, $ApprovalsTailnetPort) { Invoke-Quiet $ts @('serve', "--https=$p", 'off') | Out-Null } }
+}
 function Remove-Container {
-  foreach ($c in $name, $gate) { if ((Get-State $c) -match '^(running|exited|created|paused)$') { Invoke-Docker @('rm', '-f', $c) | Out-Null } }
-  if (Test-Tailnet) { Invoke-Quiet $ts @('serve', "--https=$TailnetPort", 'off') | Out-Null }
+  foreach ($c in $name, $gws, $relay, $gate) { if ((Get-State $c) -match '^(running|exited|created|paused)$') { Invoke-Docker @('rm', '-f', $c) | Out-Null } }
+  Unpublish-Tailnet
+}
+function Remove-Volume([string]$Vol) {
+  if ((Invoke-Quiet 'docker' @('volume', 'ls', '-q', '--filter', "name=^$Vol$")) -match $Vol) { Invoke-Docker @('volume', 'rm', $Vol) | Out-Null }
+}
+# The user's Google sign-in from Credential Manager (scripts\google-connect.ps1), or $null when not connected
+function Get-GoogleSignIn {
+  $clientJson = Get-LocalAiSecret 'local-ai/google-client'
+  $refresh = Get-LocalAiSecret "local-ai/google-$User-refresh"
+  $acct = Get-LocalAiSecret "local-ai/google-$User-account"
+  if (-not ($clientJson -and $refresh -and $acct)) { return $null }
+  @{ Client = ($clientJson | ConvertFrom-Json).installed; Refresh = $refresh; Account = ($acct | ConvertFrom-Json) }
+}
+# a file into a volume, from stdin (secrets never on a command line), owned by the container user that reads it
+function Write-VolumeFile([string]$Volume, [string]$Path, [string]$Content, [int]$Uid) {
+  $dir = Split-Path $Path -Parent
+  $script = "umask 077; mkdir -p /v/$dir && cat > /v/$Path && chown -R ${Uid}:${Uid} /v"
+  $Content | docker run --rm -i --network none --user 0 --mount "type=volume,src=$Volume,dst=/v" --entrypoint sh $gateImage -c $script
+  if ($LASTEXITCODE -ne 0) { throw "could not write $Path into $Volume" }
+}
+# The relay and workspace-mcp, after the gate (the relay reaches Google through it) and before the sandbox
+function Start-Google($SignIn, [string]$ApprovalsOrigin) {
+  # the relay's certificate for *.googleapis.com and the CA that only workspace-mcp trusts (the CA's key is not kept)
+  $certs = Get-Content (Join-Path $repo 'sandbox\google\make-certs.py') -Raw | docker run --rm -i --network none --entrypoint python $gwsImage - | ConvertFrom-Json
+  if (-not $certs.ca) { throw 'could not make the Google relay certificates' }
+  # rebuilt on every start from Credential Manager: workspace-mcp's volume never holds anything but placeholders
+  Remove-Volume $gwsVol
+  Write-VolumeFile $relayVol 'relay.json' (@{ client_id = $SignIn.Client.client_id; client_secret = $SignIn.Client.client_secret; refresh_token = $SignIn.Refresh } | ConvertTo-Json -Compress) 1000
+  Write-VolumeFile $relayVol 'tls.key' $certs.key 1000
+  Write-VolumeFile $relayVol 'tls.crt' $certs.cert 1000
+  Write-VolumeFile $gwsVol 'relay-ca.pem' $certs.ca 10001
+  Write-VolumeFile $gwsVol 'client_secret.json' (@{ installed = @{ client_id = 'relay-placeholder.apps.googleusercontent.com'; client_secret = 'relay-placeholder'
+        auth_uri = 'https://accounts.google.com/o/oauth2/auth'; token_uri = 'https://oauth2.googleapis.com/token'; redirect_uris = @('http://localhost') } } | ConvertTo-Json -Compress -Depth 4) 10001
+  Write-VolumeFile $gwsVol "creds/$($SignIn.Account.account).json" (@{
+      token = 'relay-placeholder'; refresh_token = 'relay-placeholder'; token_uri = 'https://oauth2.googleapis.com/token'
+      client_id = 'relay-placeholder.apps.googleusercontent.com'; client_secret = 'relay-placeholder'
+      scopes = @($SignIn.Account.scopes -split ' '); expiry = '2099-01-01T00:00:00'
+    } | ConvertTo-Json -Compress) 10001
+
+  # the relay: started on the bridge only, so its approval page binds there before it joins the sandbox network
+  $subnet = (Invoke-Docker @('network', 'inspect', '-f', '{{(index .IPAM.Config 0).Subnet}}', $network)).Trim()
+  Invoke-Docker (@('run', '-d', '--name', $relay, '--network', 'bridge', '-p', "127.0.0.1:${ApprovalsPort}:8090", '--read-only', '--memory', '128m',
+      '--mount', "type=volume,src=$relayVol,dst=/secrets,readonly",
+      '-e', "RELAY_SANDBOX_CIDR=$subnet", '-e', "RELAY_APPROVALS_URL=$ApprovalsOrigin/",
+      '-e', "RELAY_APPROVALS_ORIGINS=$ApprovalsOrigin,http://127.0.0.1:$ApprovalsPort,http://localhost:$ApprovalsPort",
+      '-e', "RELAY_LOGINS=$((Get-AllowedLogins (Get-AiRoot)) -join ',')", '--label', 'local-ai.google=relay') + $hardening + @($relayImage)) | Out-Null
+  $ok = $false
+  for ($i = 0; $i -lt 20 -and -not $ok; $i++) { Start-Sleep -Milliseconds 500; $ok = Test-Http "http://127.0.0.1:$ApprovalsPort/" }
+  if (-not $ok) { throw "Google relay not answering: docker logs $relay" }
+  Invoke-Docker @('network', 'connect', '--alias', 'google', $network, $relay) | Out-Null
+
+  Invoke-Docker (@('run', '-d', '--name', $gws, '--network', $network, '--network-alias', 'gws', '--read-only', '--tmpfs', '/tmp', '--memory', '1g',
+      '--mount', "type=volume,src=$gwsVol,dst=/data", '-e', "USER_GOOGLE_EMAIL=$($SignIn.Account.account)", '--label', 'local-ai.google=gws') +
+    $hardening + @($gwsImage)) | Out-Null
 }
 
 if (-not (Get-Command docker -ErrorAction SilentlyContinue)) { throw 'Docker Desktop is not installed (README, Requirements).' }
@@ -82,24 +156,31 @@ switch ($Action) {
     $w = [Diagnostics.Stopwatch]::StartNew()
     Invoke-Docker @('build', '-q', '-t', $image, '-f', (Join-Path $repo 'sandbox\Dockerfile'), $repo) | Out-Null
     Invoke-Docker @('build', '-q', '-t', $gateImage, (Join-Path $repo 'sandbox\gate')) | Out-Null
-    "Built $image and $gateImage in $([math]::Round($w.Elapsed.TotalSeconds)) s."
+    Invoke-Docker @('build', '-q', '-t', $relayImage, (Join-Path $repo 'sandbox\google\relay')) | Out-Null
+    Invoke-Docker @('build', '-q', '-t', $gwsImage, (Join-Path $repo 'sandbox\google\workspace-mcp')) | Out-Null
+    "Built $image, $gateImage, $relayImage and $gwsImage in $([math]::Round($w.Elapsed.TotalSeconds)) s."
   }
   'start' {
-    foreach ($i in $image, $gateImage) { if (-not (Test-Image $i)) { throw "No image $i yet: scripts\sandbox.ps1 build" } }
+    $google = Get-GoogleSignIn
+    $images = @($image, $gateImage) + $(if ($google) { @($relayImage, $gwsImage) } else { @() })
+    foreach ($i in $images) { if (-not (Test-Image $i)) { throw "No image $i yet: scripts\sandbox.ps1 build" } }
     if (-not (Get-LocalAiSecret $tokenTarget)) { Set-LocalAiSecret (New-Secret) $tokenTarget }
     if (-not (Get-LocalAiSecret $keyTarget)) { Set-LocalAiSecret (New-Secret) $keyTarget }
     Set-KeyHash (Get-Sha256 (Get-LocalAiSecret $keyTarget))   # the router reads the file again when it changes
-    $origin = if (Test-Tailnet) { "https://$(Get-TailnetName):$TailnetPort" } else { "http://127.0.0.1:$Port" }
-    Remove-Container   # recreated each time, so new secrets and images take effect; the volume keeps the state
+    $tailnet = Test-Tailnet
+    $origin = if ($tailnet) { "https://$(Get-TailnetName):$TailnetPort" } else { "http://127.0.0.1:$Port" }
+    $approvals = if ($tailnet) { "https://$(Get-TailnetName):$ApprovalsTailnetPort" } else { "http://127.0.0.1:$ApprovalsPort" }
+    Remove-Container   # recreated each time, so new secrets and images take effect; the volumes keep the state
     Invoke-Quiet 'docker' @('network', 'inspect', $network) | Out-Null
     if ($LASTEXITCODE -ne 0) {
       Invoke-Docker @('network', 'create', '--internal', '--label', "local-ai.user=$User", $network) | Out-Null
     }
-    $hardening = @('--security-opt', 'no-new-privileges', '--cap-drop', 'ALL', '--label', "local-ai.user=$User")
+    $services = @($Services) + $(if ($google) { @('google:8080', 'gws:8000') } else { @() })
     # The gate: on the default bridge (the internet, the host) and, as "gate", on the sandbox network
     Invoke-Docker (@('run', '-d', '--name', $gate, '--network', 'bridge', '-p', "127.0.0.1:${Port}:18789",
-        '-e', "GATE_FORWARDS=18789=${name}:18789", '-e', "GATE_SERVICES=$($Services -join ',')", '--read-only', '--memory', '128m', '--label', 'local-ai.gate=1') + $hardening + @($gateImage)) | Out-Null
+        '-e', "GATE_FORWARDS=18789=${name}:18789", '-e', "GATE_SERVICES=$($services -join ',')", '--read-only', '--memory', '128m', '--label', 'local-ai.gate=1') + $hardening + @($gateImage)) | Out-Null
     Invoke-Docker @('network', 'connect', '--alias', 'gate', $network, $gate) | Out-Null
+    if ($google) { Start-Google $google $approvals }
     # tailscale serve's traffic reaches the gateway from the gate's address on the sandbox network, and the gate is
     # the sandbox's DNS (placeholder answers only)
     $nets = Invoke-Docker @('inspect', '-f', '{{json .NetworkSettings.Networks}}', $gate) | ConvertFrom-Json
@@ -108,35 +189,44 @@ switch ($Action) {
     $env:LOCAL_AI_SANDBOX_KEY = Get-LocalAiSecret $keyTarget
     $env:OPENCLAW_PUBLIC_ORIGIN = $origin
     $env:OPENCLAW_TRUSTED_PROXY = $nets.$network.IPAddress
+    $config = if ($google) { @('-e', 'OPENCLAW_CONFIG_PATH=/etc/openclaw/openclaw.google.json5') } else { @() }
     try {
       Invoke-Docker (@(
         'run', '-d', '--name', $name, '--hostname', 'sandbox', '--network', $network, '--dns', $nets.$network.IPAddress,
         '--mount', "type=volume,src=$volume,dst=/home/node",
         '--memory', $Memory, '--shm-size', '1g',
-        '-e', 'OPENCLAW_GATEWAY_TOKEN', '-e', 'LOCAL_AI_SANDBOX_KEY', '-e', 'OPENCLAW_PUBLIC_ORIGIN', '-e', 'OPENCLAW_TRUSTED_PROXY', '-e', 'TZ=Europe/Rome',
+        '-e', 'OPENCLAW_GATEWAY_TOKEN', '-e', 'LOCAL_AI_SANDBOX_KEY', '-e', 'OPENCLAW_PUBLIC_ORIGIN', '-e', 'OPENCLAW_TRUSTED_PROXY', '-e', 'TZ=Europe/Rome') + $config + @(
         '--label', 'local-ai.sandbox=1') + $hardening + @($image)) | Out-Null
     } finally { Remove-Item Env:OPENCLAW_GATEWAY_TOKEN, Env:LOCAL_AI_SANDBOX_KEY, Env:OPENCLAW_PUBLIC_ORIGIN, Env:OPENCLAW_TRUSTED_PROXY -ErrorAction SilentlyContinue }
     $ok = $false
     for ($i = 0; $i -lt 60 -and -not $ok; $i++) { Start-Sleep 1; $ok = Test-Http "http://127.0.0.1:$Port/readyz" }
     if (-not $ok) { throw "Gateway not ready after 60 s: docker logs $name; docker logs $gate" }
-    if ((Test-Tailnet) -and -not (Publish-Tailnet)) { $origin = "http://127.0.0.1:$Port (on this PC only)" }
+    if ($tailnet -and -not (Publish-Tailnet $TailnetPort $Port)) { $origin = "http://127.0.0.1:$Port (on this PC only)" }
     "Sandbox $name is up: $origin (token: scripts\sandbox.ps1 token -User $User)."
+    if ($google) {
+      if ($tailnet -and -not (Publish-Tailnet $ApprovalsTailnetPort $ApprovalsPort)) { $approvals = "http://127.0.0.1:$ApprovalsPort (on this PC only)" }
+      "Google tools for $($google.Account.account); approvals at $approvals (and http://127.0.0.1:$ApprovalsPort on this PC)."
+    } else { "No Google tools: $User has not connected Google (scripts\google-connect.ps1 -User $User)." }
   }
   'stop' {
-    if (Test-Tailnet) { Invoke-Quiet $ts @('serve', "--https=$TailnetPort", 'off') | Out-Null }
+    Unpublish-Tailnet
     if ((Get-State) -eq 'running') { Invoke-Docker @('stop', $name) | Out-Null; "Stopped $name; its volume $volume is kept." } else { "$name is not running." }
-    if ((Get-State $gate) -eq 'running') { Invoke-Docker @('stop', $gate) | Out-Null }
+    foreach ($c in $gws, $relay, $gate) { if ((Get-State $c) -eq 'running') { Invoke-Docker @('stop', $c) | Out-Null } }
   }
   'reset' {
     Remove-Container
-    if ((Invoke-Quiet 'docker' @('volume', 'ls', '-q', '--filter', "name=^$volume$")) -match $volume) { Invoke-Docker @('volume', 'rm', $volume) | Out-Null }
-    "Reset $name`: containers and volume $volume deleted (the network and the router key are kept)."
+    foreach ($v in $volume, $gwsVol, $relayVol) { Remove-Volume $v }
+    "Reset $name`: containers and volumes deleted (the network, the router key and the Google sign-in are kept)."
   }
   'status' {
     $state = Get-State
     if (-not $state -or $state -match 'Error') { "$name does not exist." } else {
       $origin = Invoke-Quiet 'docker' @('inspect', '-f', '{{range .Config.Env}}{{println .}}{{end}}', $name) | Select-String '^OPENCLAW_PUBLIC_ORIGIN=(.*)' | ForEach-Object { $_.Matches[0].Groups[1].Value }
       "$name`: $state, $origin, volume $volume, image $((Invoke-Quiet 'docker' @('inspect', '-f', '{{.Image}}', $name)).Substring(7, 12)); gate $gate`: $(Get-State $gate)"
+      $r = Get-State $relay; $g = Get-State $gws
+      if ($r -match '^[a-z]+$' -or $g -match '^[a-z]+$') { "Google: relay $relay`: $r, approvals http://127.0.0.1:$ApprovalsPort; workspace-mcp $gws`: $g" }
+      elseif (Get-GoogleSignIn) { "Google: connected, containers not created (scripts\sandbox.ps1 start -User $User)." }
+      else { 'Google: not connected (scripts\google-connect.ps1).' }
     }
   }
   'token' {

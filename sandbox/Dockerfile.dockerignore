@@ -2,3 +2,8 @@
 *
 !sandbox/requirements.txt
 !config/openclaw.json5
+!config/openclaw.google.json5
+!sandbox/guard/openclaw.plugin.json
+!sandbox/guard/package.json
+!sandbox/guard/guard.ts
+!sandbox/guard/guard-rules.ts

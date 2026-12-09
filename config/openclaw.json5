@@ -1,6 +1,7 @@
 // OpenClaw in a user's sandbox container (TASK-041, decision-010). Baked read-only into the image
 // (sandbox/Dockerfile), so the agent, which runs as the same user, cannot widen its own tools or plugins.
-// Machine-specific values come from environment variables set by scripts\sandbox.ps1.
+// Machine-specific values come from environment variables set by scripts\sandbox.ps1. A user who has connected
+// Google runs openclaw.google.json5 instead, which is this file plus the Google tools' MCP server.
 // Network (TASK-042): the container is on an internal Docker network with no route out; its gate (sandbox/gate) is
 // the forward proxy for the web, passes the router on gate:4000, and forwards the Control UI port in.
 {
@@ -64,6 +65,7 @@
       "exec", "process",
       "web_fetch", "browser", "view_image",   // PDFs: pypdf in the shell (the pdf tool needs a model that reads PDFs natively)
       "ask_user", "session_status",
+      "google__*",   // workspace-mcp's tools, for a user who has connected Google (openclaw.google.json5)
     ],
     exec: { host: "gateway", security: "full", ask: "off" },   // runs inside the container
     // the gate resolves names and refuses private addresses; the container has no DNS of its own for the web
@@ -89,7 +91,14 @@
   },
 
   // Plugins and skills only from this list (AF10); the memory plugin would schedule its own model runs.
-  plugins: { allow: ["browser"], slots: { memory: "none" } },
+  // bundle-mcp: the MCP client (openclaw.google.json5 adds the Google server). local-ai-guard (sandbox/guard, TASK-044):
+  // asks the user before browser actions that submit, buy, post, delete or sign in.
+  plugins: {
+    allow: ["browser", "bundle-mcp", "local-ai-guard"],
+    load: { paths: ["/etc/openclaw/plugins/local-ai-guard"] },
+    entries: { "local-ai-guard": { enabled: true } },
+    slots: { memory: "none" },
+  },
   skills: { allowBundled: ["browser-automation"], workshop: { autonomous: { mode: "off" } } },
 
   // All of OpenClaw's own HTTP and WebSocket traffic, model calls included, through the gate; loopback stays direct.

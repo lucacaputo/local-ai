@@ -20,8 +20,14 @@ RUN uv venv --python /usr/bin/python3 /opt/py \
 RUN mv /home/node/.cache/ms-playwright /opt/ms-playwright && chown -R root:root /opt/ms-playwright && chmod -R a+rX /opt/ms-playwright
 
 # Policy comes from the repo, read-only: the agent runs as node and cannot change its own tools or plugins.
-COPY config/openclaw.json5 /etc/openclaw/openclaw.json5
-RUN chmod 0444 /etc/openclaw/openclaw.json5 && mkdir -p /home/node/work && chown node:node /home/node/work
+# openclaw.google.json5 is the same plus the Google tools (scripts\sandbox.ps1 picks it for a user who has connected
+# Google); local-ai-guard is the browser guard plugin (TASK-044, sandbox/guard).
+COPY config/openclaw.json5 config/openclaw.google.json5 /etc/openclaw/
+COPY sandbox/guard/openclaw.plugin.json sandbox/guard/package.json sandbox/guard/guard.ts sandbox/guard/guard-rules.ts /etc/openclaw/plugins/local-ai-guard/
+RUN chown -R root:root /etc/openclaw \
+ && chmod 0444 /etc/openclaw/*.json5 /etc/openclaw/plugins/local-ai-guard/* \
+ && chmod 0555 /etc/openclaw /etc/openclaw/plugins /etc/openclaw/plugins/local-ai-guard \
+ && mkdir -p /home/node/work && chown node:node /home/node/work
 
 ENV PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright \
     PATH=/opt/py/bin:$PATH \

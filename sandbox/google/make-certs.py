@@ -1,6 +1,6 @@
-# TASK-044: a per-user CA and one certificate for *.googleapis.com, so the relay can read workspace-mcp's Google
+# TASK-044, TASK-046: a per-user CA and one certificate for *.googleapis.com, so the relay can read workspace-mcp's Google
 # calls. The CA's key is never written: no other certificate can be made with it. Written to stdout as JSON
-# {ca, key, cert} (PEM), for trial.ps1 to place: ca to workspace-mcp's volume, key and cert to the relay's.
+# {ca, key, cert} (PEM), for scripts\sandbox.ps1 start to place: ca to workspace-mcp's volume, key and cert to the relay's.
 # Runs in the workspace-mcp image, which has the cryptography package.
 import datetime, json
 from cryptography import x509

@@ -3,7 +3,7 @@
 // the end state. One summary line per run goes to <out>\results.jsonl, as bench\quality does.
 //   node bench\agent\run.ts --task B2 --lang it [--sandbox fresh|used] [--driver openclaw|oracle|idle] [--rep 1]
 //                           [--user owner] [--out D:\local-ai\scratch\agent-bench\runs] [--timeout-min 20]
-//                           [--start spike\task-044\trial.ps1]   (how a fresh sandbox is started; default sandbox.ps1 start)
+//                           [--start <script taking -User>]   (how a fresh sandbox is started; default scripts\sandbox.ps1 start)
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
