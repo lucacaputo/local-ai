@@ -3,7 +3,7 @@ id: doc-004
 title: Agent stack changes and decisions
 type: other
 created_date: '2026-11-08 17:38'
-updated_date: '2026-12-09 06:14'
+updated_date: '2026-12-09 14:00'
 ---
 # Agent stack changes and decisions
 
@@ -604,3 +604,122 @@ Home PC, 2026-12-09. Qwen4-35B-A3B needs llama.cpp v1.1.1 or later (2026-12-04, 
 - **The alternative:** keep b11719 for Qwen3.8 and run Qwen4 on b13083 in its own llama-swap entry. Nothing measured here argues for it.
 
 **Chosen (2026-12-09):** the owner moved everything to b13083 (TASK-055). `versions.psd1` pins b13083 with CUDA 13.5 and the release hashes; the minimum driver CUDA version went from 12.8 to 13.0. This supersedes the llama.cpp pin in decision-002; its rule that `versions.psd1` is the single source of truth stands.
+
+## Qwen4-35B-A3B on the 32 GB card (TASK-049, m-9)
+
+Home PC, 2026-12-09, llama.cpp b13083, unsloth `Qwen4-35B-A3B-GGUF` UD quants (hashes checked against Hugging Face). Raw numbers and scripts are in `D:\local-ai\scratch\q4` (`fitmatrix.txt`, `offload.txt`, `speed-*.txt`, `vision4-*.txt`).
+
+**The model.** 35B parameters with 3B active per token, plus a 20B n-gram lookup table and a 2B MTP layer. Of its 40 layers, 30 are linear attention (Gated DeltaNet), whose state does not grow with the window, and 10 are sparse attention with a KV cache. Its native window is 1,048,576 tokens. Every quant ships as two files: the model, and the lookup table (11.5 GB for UD-Q4, 15.4 GB for UD-Q5, 21.8 GB for UD-Q6 and up). The table runs from system RAM (`-ot per_layer_token_embd=CPU`) and can be swapped with `--ple`.
+
+**Template and request settings.**
+- `reasoning_effort` accepts only xhigh, high, low and off. The `medium` we set for Qwen3.8 is an error.
+- llama-server sends `enable_thinking=true` by default, so a request without thinking must send `enable_thinking=false`. `reasoning_effort=off` alone is rejected.
+- A later system message gets its own turn, with no error.
+- Coordinates in an image answer are on a 0-1000 grid, not in pixels (TASK-039's screenshot: the send button answered as (871, 688), which is pixel (1115, 550)).
+
+**RAM.**
+- With the default load mode, llama-server keeps about 20 GB of the model file in its working set. Only about 1.5 GB of the PC's 31 GB is then available, and this applies to today's Qwen3.8 entry too, on b11719 as well as b13083.
+- `-lm none` gives back about 18 GB, with the same VRAM, and loads faster (Qwen3.8 4.7 s instead of 12.4 s). All Qwen4 runs used it.
+- Changing the live entries is a separate change for the owner.
+
+**Largest window that fits** (model VRAM at most 29,161 MiB, which keeps about 1.5 GB free beside the desktop):
+
+| Quant | Model on GPU | f16 cache | q8_0 | K q8_0 / V q4_0 | q4_0 | With MTP, 2 slots: q8_0 / q8+q4 / q4_0 |
+|---|---|---|---|---|---|---|
+| UD-Q4_K_M | 21.7 GB | 256K | 384K | 512K (384K at 3 slots) | 768K (512K at 2-3 slots) | 192K / 256K / 320K |
+| UD-Q5_K_M | ~25 GB | 128K (none at 3 slots) | 192K (128K at 3) | 256K (192K at 2-3) | 320K (256K at 2-3) | 96K / 128K / 160K |
+| UD-Q6_K | 26.6 GB | 64K | 96K | 128K (96K at 2-3) | 160K (128K at 3) | nothing down to 64K |
+| UD-Q8_K_XL | 40.5 GB | needs experts in RAM | | | | |
+
+- Windows are 1 slot unless noted. The Q4_K_M rows without MTP were found in steps of 128K; the rest in finer steps.
+- **1M fits with no quant.** llama.cpp's compute buffer grows with the window and is about 4 GB at 1M (2.7 GB with `-ub 128`). Q4_K_M with a q4_0 cache at 1M still needs 31.5 GB.
+- **Cache size.** At 128K, f16 is 2,560 MiB of sparse-attention KV plus 640 MiB for the indexer. The DeltaNet state is 63 MiB per slot whatever the cache type, so an extra slot is cheap, and the cache type does not touch the linear layers. MTP adds about 1.37 GB.
+
+**Speed** (TASK-033's bench: real code prompts, temperature 1.0, median of 3):
+
+| Entry | Short code | Half window: prompt / output | Full window: prompt / output | 2 at once |
+|---|---|---|---|---|
+| Qwen3.8 27B today (b13083, 160K, MTP 3) | 155 tok/s | 94K: 2,426 / 100 | 160K: 1,978 / 82 (97 s) | |
+| Q4_K_M MTP 4, q8_0, 192K, 2 slots | **310** | 96K: 5,954 / 236 | 195K: 6,132 / **192** (39 s) | main 6.1 s, second 1.7 s |
+| Q4_K_M MTP 4, K q8 V q4, 256K, 2 slots | 291 | 131K: 5,983 / 191 | 262K: 5,896 / 145 (48 s) | 6.4 s / 1.8 s |
+| Q4_K_M MTP 4, q4_0, 320K, 2 slots | 275 | 163K: 5,878 / 165 | 326K: 5,593 / 122 (69 s) | 6.8 s / 1.8 s |
+| Q4_K_M no MTP, q4_0, 768K, 1 slot (1.4 GB free) | 172 | 393K: 5,917 / 64 | 786K: 4,768 / 39 (184 s) | |
+| Q5_K_M MTP 4, K q8 V q4, 128K, 2 slots | 311 | 64K: 5,828 / 236 | 130K: 6,211 / 191 (27 s) | 5.9 s / 1.9 s |
+| Q6_K no MTP, K q8 V q4, 128K, 1 slot | 189 | 64K: 6,497 / 123 | 130K: 6,966 / 88 (31 s) | |
+
+- **Cache type and output speed** (Q4_K_M and Q5_K_M, 120K prompt, no MTP): f16 162-163 tok/s, q8_0 160-161, q4_0 119-120, mixed K q8_0 / V q4_0 only 92. Prompt speed is the same for all four. Mixed K/V types are slow on this build, so q8_0 is the cache to use where it fits.
+- **MTP draft length** (Q4_K_M, short): none 190, draft 1 226, 2 266, 3 285, 4 **314**, 5 320, 6 306 tok/s; acceptance at draft 4 is 0.72. Draft 4 is used.
+- **Expert offload** (`--n-cpu-moe`, with the sandbox's Docker up):
+  - Q6_K: 4 layers in RAM gives 256K at 132 tok/s, with 14.7 GB of RAM left; 8 layers gives 384K at 107 tok/s, with 12.7 GB left.
+  - Q8_K_XL: 14 layers gives 128K at 67 tok/s, with 6.2 GB left; 18 layers gives 58 tok/s with 3.5 GB left; 22 layers failed at load (CUDA error).
+  - Offload costs a quarter to two thirds of the speed, and Q8 is not worth it on 31 GB of RAM.
+- **Load time** with `-lm none`, warm: 8.7 s (Q4_K_M), 10 s (Q5_K_M), 10.5 s (Q6_K), 17 s (Q8_K_XL with offload). Cold, first read from disk: 20-22 s for Q4_K_M.
+
+**Vision** (unsloth mmproj-F16, `--image-min-tokens 2048`, Q4_K_M MTP 4, K q8 V q4, 2 slots):
+- 256K with the projector needs 29.7 GB, over the limit; **224K fits (29.0 GB)**.
+- A 1280x800 screenshot is about 2,130 prompt tokens and takes 0.55 s, against about 1.4 s on Qwen3.8.
+- TASK-039's 13 checks in Italian and English: 13 right, with the same answers as Qwen3.8. The two coordinate answers are right once read on the 0-1000 grid.
+- **320K with the projector** (q4_0 cache, MTP 4, 2 slots): 29,932 MiB as is, over the limit. Ways under it:
+  - `--spec-draft-n-ubatch 128` (the draft head's batch): 29,126 MiB. 295 tok/s short; prompt 5,484 / 5,159 tok/s at 163K / 326K (a full prompt in 74 s against 69 s); output 172 / 121; acceptance unchanged. **Chosen.**
+  - Adding `-ub 384`: 28,908 MiB, full prompt in 85 s. Adding `-ub 256` instead: 28,690 MiB, full prompt in 97 s. Output is unchanged in both.
+  - `--spec-draft-n-ubatch 64`: acceptance falls to 0.63 and output to 108 tok/s at 326K.
+  - `--no-mmproj-offload` (projector on the CPU): 28,824 MiB, but a screenshot takes 36 s instead of about 1 s.
+- Asked for **pixel** coordinates, Qwen4 sometimes answers pixel x with grid y, such as (903, 689) for (905, 552). It happened in every setup, the 224K one included (3 of 10 repeats), so it is the model, not the batch size. Agents should ask for coordinates on the 0-1000 grid (TASK-053).
+
+**Entries for the next spikes:**
+- **Coding, the largest useful window: Q4_K_M, MTP draft 4, q8_0 cache, 192K, 2 slots.** 27.7 GB; 310 tok/s short, 192 tok/s at a full 195K prompt, which it reads in 32 s. That is twice Qwen3.8's speed with 20% more window.
+- **Bigger windows for TASK-050:**
+  - Q4_K_M with a q4_0 cache at 320K (MTP, 2 slots) and at 768K (1 slot): they trade output speed for window.
+  - Q4_K_M with K q8 / V q4 at 256K is slower than both 4-bit-on-both and 8-bit-on-both, so it stays as a data point only.
+- **Higher precision at 128K:** Q5_K_M with MTP at 128K or 96K, and Q6_K at 96-128K without MTP, for TASK-052's quality comparison with Q4_K_M.
+- **Next to Qwen3.8 (TASK-054):**
+  - Both cannot sit on the GPU together: Qwen3.8 needs about 28 GB and the smallest Qwen4 entry about 23 GB.
+  - A hybrid is therefore llama-swap switching between them; Qwen4 loads in about 9 s warm.
+  - Qwen4 with all experts in RAM was not measured: the experts alone are about 20 GB, which leaves too little of the 31 GB.
+
+## Qwen4 long-context accuracy by window and cache type (TASK-050, m-9)
+
+Home PC, 2026-12-09, llama.cpp b13083. The runner is `bench/longctx/run.py`, rescoring is `bench/longctx/rescore.py`, and the coding check is `bench/longctx/code-check.py` with its key in `code-check-key.md`. Results are in `D:\local-ai\scratch\q4` (`lc.jsonl`, `lc-hard.jsonl`, `cc.jsonl`). Thinking was on at `low`, temperature 1.0, and one slot unless noted.
+
+**The test.**
+- Filler is real code: this repo first, then LiteLLM's source to reach large windows (this repo alone is about 120K tokens).
+- **Easy mode:** three facts at 10%, 50% and 90% depth, asked together, plus a question that needs two of them together (a two-hop question).
+- **Hard mode:** 24 project keys at random depths between 2% and 60%. Four of them are changed later in the text (65-98%), and the later value is the right answer. Eight keys are asked at once, including the four changed ones, plus the two-hop question.
+- Answers are scored per JSON field. Two repeats each.
+
+**Retrieval accuracy (right / asked, two repeats):**
+
+| Entry | Cache | 32K | 128K | 256K | 384K | 512K | 768K | Hard: 128K | Hard: largest |
+|---|---|---|---|---|---|---|---|---|---|
+| Qwen3.8 27B (baseline) | q8_0 | 8/8 | 8/8 | 155K: 8/8 | | | | 17/18 | 155K: 18/18 |
+| Qwen4 Q4_K_M | f16 | 8/8 | 8/8 | 250K: 8/8 | | | | 18/18 | 250K: 18/18 |
+| Qwen4 Q4_K_M | q8_0 | 8/8 | 8/8 | 8/8 | 8/8 | | | 18/18 | 384K: 16/18 |
+| Qwen4 Q4_K_M | K q8_0, V q4_0 | 8/8 | 8/8 | 8/8 | | 8/8 | | 18/18 | 512K: 18/18 |
+| Qwen4 Q4_K_M | q4_0 | 8/8 | 8/8 | 8/8 | | 8/8 | 8/8 | 18/18 | 512K: 18/18, 768K: 18/18 |
+| Qwen4 Q5_K_M | q8_0 | 8/8 | 8/8 | 188K: 8/8 | | | | 18/18 | 188K: 18/18 |
+| Qwen4 Q6_K | q8_0 | 8/8 | 90K: 8/8 | | | | | 32K: 18/18 | 90K: 18/18 |
+
+- Only two misses in 30 hard runs:
+  - **Qwen3.8 at 128K:** one key answered "not found".
+  - **Qwen4 Q4_K_M with q8_0 at 384K:** project 6's key was given for project 5, and a made-up key for 6.
+- No cache type stands out: q4_0 got everything right up to 768K.
+- The first scorer looked for the key anywhere in the answer, so it counted the 384K misplacement as right. Scoring is now per field, and every run was rescored.
+- Qwen4 thinks much less: 300-800 characters on these questions, against 2,000-13,500 for Qwen3.8. A 128K question takes about 20 s against 65-110 s.
+
+**Coding check.** All of `scripts/`, `sandbox/`, `config/` and `bench/` (89 files, 111K tokens) in one prompt, with five questions whose answers sit in single lines: a port, a function and its parameters, a base image, an environment variable and its file, a port plus the compaction setting.
+- 5/5 in both repeats for each entry: Qwen3.8 (56 s), Qwen4 Q4_K_M MTP 4 q8_0 192K (22 s), Q4_K_M q4_0 768K (21 s), and Q5_K_M MTP 4 K q8 V q4 128K (22 s).
+- Qwen4 often added correct details from other files, such as where `GATE_SERVICES` is set and which scripts also check port 10001.
+
+**Prompt cache.** Every run sent a second question with the same long prefix. The server processed only 476-479 new tokens, at every window up to 768K and for every cache type, and answered in 0.3-3 s. The linear-attention layers keep prompt-cache reuse working for a prefix followed by a new question. Turns that edit the middle of a context are TASK-051's concern.
+
+**Recommendation:**
+- **Chosen by the owner (2026-12-09): one entry for coding and vision, Q4_K_M, MTP draft 4, q4_0 cache, 320K (`-c 327680`), 2 slots, mmproj-F16 with `--image-min-tokens 2048`, `--spec-draft-n-ubatch 128`.**
+  - 29.1 GB at load.
+  - 295 tok/s short, 172 tok/s at 163K and 121 tok/s at a full 326K window, which it reads in 74 s. Qwen3.8 today: 155 short, 82 at 160K.
+  - Accuracy was perfect with q4_0 up to 768K.
+  - Client limits: `CLAUDE_CODE_MAX_CONTEXT_TOKENS` 327680 with `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` 80 (compaction at about 262K), and OpenCode `limit.context` 327680. Applying these is TASK-051.
+- **Faster alternative, not chosen: Q4_K_M, MTP draft 4, q8_0 cache, 192K (`-c 196608`), 2 slots.**
+  - 27.7 GB without the projector; about 28.8 GB with it (estimated).
+  - 310 tok/s short and 192 tok/s at a full window. The q4_0 cache costs about a quarter of the output speed at the same length (119 against 160 tok/s at 120K).
+- **768K on one slot works:** 18/18, with a 768K prompt read in about 160 s. But output drops to 39 tok/s at a full window, it leaves only about 1.4 GB of VRAM free, and it has no MTP or second slot. It suits a one-off whole-repository question, not daily coding.
+- **Avoid the mixed K q8_0 / V q4_0 cache:** accuracy is the same, but output at long context is the slowest of the four types (92 tok/s at 120K).
