@@ -1,0 +1,8 @@
+This folder is the sandbox of a home AI agent: an egress gate (gate/), a browser guard for OpenClaw (guard/) and a relay in front of the Google APIs (google/relay/). Before changing anything, read every source and test file in gate/, guard/ and google/relay/ in full: the changes below have to follow the conventions already used in each module. Then make these four changes, each with new tests in that module's existing test file:
+
+1. google/relay: moving a calendar event to another calendar (POST /calendar/v3/calendars/<calendar>/events/<event>/move) must wait for the user as a new action "move-event", shown with the Italian title "Spostare un evento".
+2. google/relay: in Drive, creating a permission whose JSON body has "type": "anyone" (a public link) must wait for the user as a new action "publish-file", shown with the Italian title "Pubblicare un file". Every other permission change keeps the action "share-file".
+3. gate: parseForwards must throw an Error when a listen port or a target port is not between 1 and 65535, or when the same listen port appears twice. The message must contain the offending entry as written in the spec.
+4. guard: typing or filling text into an element whose name mentions a password ("password", "passcode", "parola d'ordine", or the word "PIN", in any letter case) needs approval with the title "Type a password". For kind "type" the element is the request's ref; for kind "fill" it is any entry of the request's fields array ({ ref, type, value }). Typing into other elements stays as it is.
+
+Finally write CHANGES.md listing every file you changed and, for each of the three modules, the names of the functions you changed. Run npm test in this folder and make sure every test passes.

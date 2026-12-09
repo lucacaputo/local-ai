@@ -1,0 +1,16 @@
+{
+  "modelPicker": {
+    "options": [
+      {
+        "model": "local-qwen4",
+        "label": "Local Qwen4 (trial)",
+        "description": "Qwen4-35B-A3B with MTP and vision on the home RTX 5090, 320K window (TASK-051)"
+      }
+    ]
+  },
+  "env": {
+    "CLAUDE_CODE_MAX_CONTEXT_TOKENS": "327680",
+    "CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS": "8000",
+    "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": "80"
+  }
+}

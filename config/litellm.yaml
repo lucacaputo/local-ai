@@ -28,6 +28,20 @@ model_list:
       api_base: http://127.0.0.1:8080/v1
       api_key: none
 
+  # Trial (TASK-051): Qwen4-35B-A3B, 320K with vision; not in the installed Claude Code or OpenCode settings.
+  - model_name: local-qwen4
+    litellm_params:
+      model: openai/local-qwen4
+      api_base: http://127.0.0.1:8080/v1
+      api_key: none
+
+  # Trial (TASK-052): Qwen4 with Q5_K_M weights at 160K, for the quality comparison.
+  - model_name: local-qwen4-q5
+    litellm_params:
+      model: openai/local-qwen4-q5
+      api_base: http://127.0.0.1:8080/v1
+      api_key: none
+
 general_settings:
   master_key: os.environ/LITELLM_MASTER_KEY
   # No database, so LiteLLM's own key lookup answers 400 for a wrong key; this answers 401 (TASK-011).

@@ -10,7 +10,7 @@
 # Needs the stack up (scripts\ai-up.ps1). Appends one line per run to <Out>\results.jsonl.
 param(
   [Parameter(Mandatory)][string]$Model,
-  [Parameter(Mandatory)][ValidateSet('t1', 't2', 't3', 't4', 't5', 't6', 't6c')][string]$Task,
+  [Parameter(Mandatory)][ValidateSet('t1', 't2', 't3', 't4', 't5', 't6', 't6c', 't7')][string]$Task,
   [int]$Rep = 1,
   [string]$Out = 'D:\local-ai\scratch\quality\runs',
   [int]$TimeoutMin = 40,
@@ -33,6 +33,7 @@ $tasks = @{
   t5  = @{ Fixture = 'ts-demo';    Prompt = 't5-puzzle.txt';      Tools = '' }
   t6  = @{ Fixture = 'ts-demo';    Prompt = 't6-long-output.txt'; Tools = $null }
   t6c = @{ Fixture = 'ts-demo';    Prompt = 't6-long-output.txt'; Tools = $short }   # control for the many-tools slowdown
+  t7  = @{ Fixture = 'sandbox-lc'; Prompt = 't7-long-context.txt'; Tools = $null }   # TASK-052: read a real folder, then a change across its modules
 }
 $t = $tasks[$Task]
 $name = (@($(if ($Client -eq 'opencode') { 'oc' }), $Model, $Task, $Tag, "r$Rep") | Where-Object { $_ }) -join '-'
@@ -151,6 +152,16 @@ switch ($Task) {
     $lines6 = if (Test-Path src\inventory.ts) { @(Get-Content src\inventory.ts).Count } else { 0 }
     $grade = @{ own_pass = $own.pass; own_fail = $own.fail; inventory_tests = $inv.pass; inventory_lines = $lines6 }
     $grade.pass = $own.fail -eq 0 -and $inv.pass -ge 30 -and $inv.fail -eq 0 -and $lines6 -ge 300
+  }
+  't7' {
+    $own = TestCounts ((& npm.cmd test 2>&1) -join "`n")
+    New-Item -ItemType Directory hidden | Out-Null
+    Copy-Item (Join-Path $PSScriptRoot 'graders\t7.hidden.test.ts') hidden\
+    $hid = TestCounts ((& node --test 'hidden/*.test.ts' 2>&1) -join "`n")
+    $changes = if (Test-Path CHANGES.md) { Get-Content CHANGES.md -Raw } else { '' }
+    $named = @('parseForwards', 'classify', 'Approval|actNeeds' | Where-Object { $changes -match $_ }).Count
+    $grade = @{ own_pass = $own.pass; own_fail = $own.fail; hidden_pass = $hid.pass; hidden_fail = $hid.fail; changes_md = [bool]$changes; changes_named = $named }
+    $grade.pass = $own.fail -eq 0 -and $own.pass -gt 23 -and $hid.pass -eq 4 -and $hid.fail -eq 0 -and $named -eq 3
   }
   't5' {
     $want = @(Get-Content (Join-Path $PSScriptRoot 'graders\t5.expected.txt') | ForEach-Object { ($_ -replace '\s+', ' ').Trim().ToLower() })

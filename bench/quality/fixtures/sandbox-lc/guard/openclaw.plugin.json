@@ -1,0 +1,8 @@
+{
+  "id": "local-ai-guard",
+  "name": "Local AI guard",
+  "description": "Asks the user before browser actions that submit, buy, post, delete or sign in (TASK-044).",
+  "categories": ["security"],
+  "activation": { "onStartup": true },
+  "configSchema": { "type": "object", "additionalProperties": false, "properties": {} }
+}

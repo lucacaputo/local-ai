@@ -70,3 +70,42 @@ models:
       --cache-type-k q8_0 --cache-type-v q8_0
       --spec-type draft-mtp --spec-draft-n-max 3 --spec-draft-type-k q8_0 --spec-draft-type-v q8_0
       --chat-template-file ${env.LOCAL_AI_REPO}\config\qwen3.8-chat-template.jinja
+
+  # Trial entry (TASK-051): Qwen4-35B-A3B UD-Q4_K_M, the entry chosen in TASK-049/TASK-050 (doc-004): 320K shared by
+  # 2 slots, q4_0 cache, MTP draft 4, vision projector; 29.1 GB. The draft head's batch is 128 so the projector fits.
+  # Port 10003 (llama-swap orders ports by name). The model is two files; llama-server loads the second (the n-gram
+  # table, kept on the CPU by -ot) from the first's name. Qwen4 has no reasoning_effort "medium" (xhigh, high, low,
+  # off), and a request without thinking must send enable_thinking=false: llama-server sets it true by default.
+  "local-qwen4":
+    name: "Local Qwen4 (trial)"
+    description: "Qwen4-35B-A3B UD-Q4_K_M with MTP and vision, 320K, TASK-051 trial"
+    ttl: 300
+    cmd: |
+      ${llama-server}
+      -m ${env.LOCAL_AI_ROOT}\models\qwen4\Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf
+      --mmproj ${env.LOCAL_AI_ROOT}\models\qwen4\mmproj-F16.gguf
+      --image-min-tokens 2048
+      --jinja -c 327680 -ngl 99 -fa on -lm none
+      -ot per_layer_token_embd=CPU --fit off
+      --parallel 2 -kvu
+      --cache-type-k q4_0 --cache-type-v q4_0
+      --spec-type draft-mtp --spec-draft-n-max 4 --spec-draft-type-k q8_0 --spec-draft-type-v q8_0
+      --spec-draft-n-ubatch 128
+      # the model card's thinking-mode sampling, used when the client sends none
+      --temp 1.0 --top-p 0.95 --top-k 20
+
+  # Trial entry (TASK-052): the same flags with the Q5_K_M weights at 160K (no projector), to see whether more
+  # precision than Q4_K_M changes quality on the bench/quality set. Port 10004.
+  "local-qwen4-q5":
+    name: "Local Qwen4 Q5 (trial)"
+    description: "Qwen4-35B-A3B UD-Q5_K_M with MTP, 160K, TASK-052 trial"
+    ttl: 300
+    cmd: |
+      ${llama-server}
+      -m ${env.LOCAL_AI_ROOT}\models\qwen4\Qwen4-35B-A3B-UD-Q5_K_M-00001-of-00002.gguf
+      --jinja -c 163840 -ngl 99 -fa on -lm none
+      -ot per_layer_token_embd=CPU --fit off
+      --parallel 2 -kvu
+      --cache-type-k q4_0 --cache-type-v q4_0
+      --spec-type draft-mtp --spec-draft-n-max 4 --spec-draft-type-k q8_0 --spec-draft-type-v q8_0
+      --temp 1.0 --top-p 0.95 --top-k 20

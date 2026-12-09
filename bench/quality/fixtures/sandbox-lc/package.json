@@ -1,0 +1,8 @@
+{
+  "name": "sandbox-lc",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test gate/gate.test.ts guard/guard-rules.test.ts google/relay/rules.test.ts"
+  }
+}

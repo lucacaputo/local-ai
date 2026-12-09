@@ -14,6 +14,7 @@ model. Used to decide whether Qwen3.8 (`local-coder-38`) replaces Qwen3.6 (`loca
 | t5 | Long thinking: a 5x5 logic puzzle, no tools | `ts-demo` (unused) | none | all 5 desk lines match `graders/t5.expected.txt` (`graders/t5-puzzle-check.py` proves the solution is unique) |
 | t6 | Long output: a ~400-line module and 30+ tests, each file in one Write call | `ts-demo` | full list | own tests pass, 30+ tests in `test/inventory.test.ts`, `src/inventory.ts` 300+ lines |
 | t6c | t6 with a short tool list (`Read,Edit,Write,Glob,Grep,PowerShell`) | `ts-demo` | short | as t6; the control for the many-tools slowdown (compare `tg_long` with t6) |
+| t7 | Long context (TASK-052): read all of the sandbox's gate, guard and Google relay (~82 KB), then four linked changes across the three modules and `CHANGES.md`; one existing relay test conflicts with a change on purpose | `sandbox-lc` | full list | own tests pass (more than the 23 already there), hidden tests `graders/t7.hidden.test.ts` pass (4/4), `CHANGES.md` names `parseForwards`, `classify` and the guard change |
 
 "Full list" is Claude Code's default tool list. Every task allows the same tools without asking:
 `Read,Edit,Write,Glob,Grep,PowerShell` with `--permission-mode acceptEdits`.
