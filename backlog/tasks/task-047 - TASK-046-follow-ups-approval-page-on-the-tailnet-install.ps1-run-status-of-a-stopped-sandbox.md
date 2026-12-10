@@ -3,11 +3,11 @@ id: TASK-047
 title: >-
   TASK-046 follow-ups: approval page on the tailnet, install.ps1 run, status of
   a stopped sandbox
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-09 00:09'
-updated_date: '2026-12-09 00:13'
+updated_date: '2026-12-10 08:26'
 labels: []
 milestone: m-6
 dependencies:
@@ -30,7 +30,7 @@ Loose ends left when TASK-046 moved the Google route into the product (2026-12-0
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The tailnet policy grants tcp:8445 to the owner's own devices, the approval page opens from another tailnet device (not the PC), and the README Security section lists the grant
+- [x] #1 The tailnet policy grants tcp:8445 to the owner's own devices, the approval page opens from another tailnet device (not the PC), and the README Security section lists the grant
 - [x] #2 install.ps1 runs to the end on the home PC, its sandbox step reports the four images present (or builds them), and a workspace-mcp label that does not match versions.psd1 is reported as a problem
 - [x] #3 `scripts\sandbox.ps1 status` shows the sandbox's address for a stopped sandbox as it does for a running one
 - [x] #4 TASK-046's notes record the stop check
@@ -52,4 +52,12 @@ OPEN, waiting on the owner (2026-12-09), for AC1:
 2. Claude then checks the PC's packet filter (tailscale debug netmap, PacketFilter): today it allows only 4000 and 8443 from the two Macs; after the change 8445 must be listed too.
 3. From a Mac on the tailnet (both offline on 2026-12-09; the phone is not on the tailnet), open https://caps.tail0144cb.ts.net:8445/ and confirm the approval page appears.
 Then check AC1 and finish the task. README Security already lists tcp:8445.
+
+2026-12-10: owner added tcp:8445 to the grant; the PC's packet filter now lists 4000, 8443 and 8445 from the owner's devices; the approval page at https://caps.tail0144cb.ts.net:8445/ opened from the Mac mini (owner confirmed, nothing held).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Follow-ups from TASK-046. The approval page for held Google actions now opens from the owner's other tailnet devices (tcp:8445 added to the one grant; README Security lists it; checked from the Mac mini). install.ps1 ran to the end with the four sandbox images present and reports a workspace-mcp version mismatch; sandbox.ps1 status shows the address for running and stopped sandboxes (the line match ran on joined output); TASK-046's notes record the stop check.
+<!-- SECTION:FINAL_SUMMARY:END -->
