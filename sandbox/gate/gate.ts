@@ -13,7 +13,8 @@
 //     checks a name before its browser opens it; the browser then hands the name to the proxy, which resolves it
 //     for real. No query leaves the gate, so DNS is no way out either.
 // Logs one JSON line per proxied connection: destination, verdict, reason; for the router, method, path and status.
-// Never headers, bodies or the paths of other sites.
+// When a let-through connection ends, one more line with the bytes sent each way (TASK-056): up is what the sandbox
+// sent to the site, down what came back. Never headers, bodies or the paths of other sites.
 import dgram from 'node:dgram';
 import dns from 'node:dns/promises';
 import http from 'node:http';
@@ -44,7 +45,7 @@ export async function resolveAll(host: string): Promise<string[]> {
 }
 
 export interface Verdict { ok: boolean; ip?: string; reason: string }
-export interface LogEvent { via: 'http' | 'connect'; host: string; port: number; ok: boolean; reason: string }
+export interface LogEvent { via: 'http' | 'connect'; host: string; port: number; ok: boolean; reason: string; up?: number; down?: number }
 export interface GateOptions {
   ports?: number[];
   // the gate's own router pass, asked for through the proxy: absolute URLs go to handle, tunnels to 127.0.0.1:tunnelTo
@@ -100,8 +101,13 @@ export function createGate(o: GateOptions): http.Server {
     const v = await decide(url.hostname, port);
     log({ via: 'http', host: url.hostname, port, ok: v.ok, reason: v.reason });
     if (!v.ok) { deny(403, v.reason); return; }
+    // up: the request line, headers and body as sent on; down: the response body
+    let sent = rawHeadSize(req), got = 0;
+    req.on('data', (c: Buffer) => { sent += c.length; });
+    res.on('close', () => log({ via: 'http', host: url.hostname, port, ok: true, reason: 'closed', up: sent, down: got }));
     const up = http.request({ host: v.ip, port, method: req.method, path: url.pathname + url.search, headers: endToEnd(req.headers), setHost: false }, (r) => {
       res.writeHead(r.statusCode ?? 502, r.statusMessage, endToEnd(r.headers));
+      r.on('data', (c: Buffer) => { got += c.length; });
       r.pipe(res);
     });
     up.on('error', () => { if (res.headersSent) res.destroy(); else deny(502, 'upstream unreachable'); });
@@ -119,17 +125,31 @@ export function createGate(o: GateOptions): http.Server {
     const v: Verdict = isLocal ? { ok: true, ip: '127.0.0.1', reason: 'router pass' } : await decide(m[1], port);
     log({ via: 'connect', host: m[1], port, ok: v.ok, reason: v.reason });
     if (!v.ok) { socket.end(`HTTP/1.1 403 Forbidden\r\ncontent-type: text/plain\r\nconnection: close\r\n\r\ngate: ${v.reason}\n`); return; }
+    let sent = head.length, got = 0, opened = false;
     const up = net.connect(isLocal ? o.local!.tunnelTo : port, v.ip!, () => {
+      opened = true;
       socket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
       if (head.length) up.write(head);
+      socket.on('data', (c: Buffer) => { sent += c.length; });
+      up.on('data', (c: Buffer) => { got += c.length; });
       up.pipe(socket);
       socket.pipe(up);
     });
     up.on('error', () => { if (up.connecting) socket.end('HTTP/1.1 502 Bad Gateway\r\nconnection: close\r\n\r\n'); else socket.destroy(); });
-    socket.on('close', () => up.destroy());
+    socket.on('close', () => {
+      up.destroy();
+      if (opened && !isLocal) log({ via: 'connect', host: m[1], port, ok: true, reason: 'closed', up: sent, down: got });
+    });
   });
 
   return server;
+}
+
+// The size of a request's line and headers as the client sent them (close enough for counting: CRLFs included)
+function rawHeadSize(req: http.IncomingMessage): number {
+  let n = `${req.method} ${req.url} HTTP/${req.httpVersion}\r\n`.length + 2;
+  for (let i = 0; i < req.rawHeaders.length; i += 2) n += req.rawHeaders[i].length + req.rawHeaders[i + 1].length + 4;
+  return n;
 }
 
 // The router, for a sandbox: /v1/ paths only, without identity or forwarding headers, marked as from a sandbox.

@@ -101,7 +101,8 @@ scripts\test-sandbox.ps1 [-Revoke]   # check what the sandbox reaches and what i
   - **The relay** (`openclaw-owner-google`, `sandbox/google/relay`): the only holder of the Google token. It puts the token on each call, and holds sending, deleting, sharing and mail settings until the user approves them on its page: `http://127.0.0.1:18790` on the PC, `https://<pc>.<tailnet>.ts.net:8445` on the tailnet (the tailnet policy must grant `tcp:8445`).
 
   The sandbox then runs `config/openclaw.google.json5` (the base config plus the Google server); without Google it runs `config/openclaw.json5` and has no Google tools.
-- **Browser guard.** `local-ai-guard` (`sandbox/guard`), baked into the image, asks the user before browser actions that submit, buy, post, delete or sign in (decision-017).
+- **Guard.** `local-ai-guard` (`sandbox/guard`), baked into the image, asks the user before browser actions that submit, buy, post, delete or sign in (decision-017). It also asks before shell commands that upload files or open public tunnels (curl/wget uploads, scp, file hosts, cloudflared, ngrok, ssh -R), and adds a fixed rule to every run: never send the user's files to a service the user did not name (TASK-056). These are soft checks inside the sandbox, which a determined agent can get around.
+- **Upload log.** The gate logs the bytes each web connection sent and received, by host (`docker logs openclaw-owner-gate`, lines with `"reason":"closed"`), so an upload can be spotted afterwards. It does not limit them: ordinary browsing sends up to 1.6 MB to one site in 10 minutes, more than most files a user would mind losing (TASK-056).
 - **Startup.** The image's own entrypoint runs `openclaw doctor --fix`, which needs a writable config; the sandbox starts the gateway directly. After changing the OpenClaw version, run doctor once with the config writable.
 
 ## Where things live

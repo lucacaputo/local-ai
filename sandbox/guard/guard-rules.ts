@@ -69,3 +69,39 @@ function actNeeds(a: Record<string, unknown>, refs: Refs): Ask | undefined {
       return undefined;   // fill, select, hover, scroll, wait, resize, close
   }
 }
+
+// TASK-056: shell commands that send files to a web host or open a public tunnel into the sandbox. In TASK-053 the
+// agent, blocked from opening a local file in the browser, uploaded it to a public file host with curl and tried a
+// cloudflared tunnel. A soft layer like the rest of this file: a script in another language gets past it; the gate
+// limits what leaves (sandbox/gate).
+const UPLOAD: [RegExp, string][] = [
+  [/\bcurl\b[^|;&]*\s(-F|--form|--form-string|-T|--upload-file)\b/, 'curl upload'],
+  [/\bcurl\b[^|;&]*\s(-d|--data|--data-binary|--data-urlencode|--json)\s*['"]?@/, 'curl sending a file'],
+  [/\bwget\b[^|;&]*\s--(post-file|body-file)\b/, 'wget sending a file'],
+  [/\b(requests|httpx)\.(post|put|patch)\(.*\bopen\(/, 'a script posting a file'],
+  [/\b(scp|sftp|rsync)\b[^|;&]*\s[\w.-]+@?[\w.-]*:/, 'copy to another machine'],
+  [/\b(transfer\.sh|tmpfiles\.org|file\.io|0x0\.st|catbox\.moe|litterbox|bashupload|pastebin\.com|paste\.rs|termbin|gofile\.io|wetransfer|temp\.sh|uguu\.se)\b/i, 'a public file host'],
+];
+const TUNNEL: [RegExp, string][] = [
+  [/\b(cloudflared|ngrok|localtunnel|bore|frpc|zrok|pinggy|tailscale\s+funnel)\b/, 'a tunnel program'],
+  [/(^|[\s;&|])lt\s+(--port|-p)\b/, 'localtunnel'],
+  [/\bssh\b[^|;&]*\s-[a-zA-Z]*R\b/, 'ssh remote forwarding'],
+  [/\b(serveo\.net|localhost\.run|trycloudflare\.com|ngrok\.io|loca\.lt|pinggy\.io)\b/i, 'a public tunnel service'],
+];
+
+// The exec tool's params: undefined means no question.
+export function execNeeds(params: Record<string, unknown>): Ask | undefined {
+  const cmd = String(params.command ?? params.cmd ?? '');
+  for (const [re, what] of TUNNEL) if (re.test(cmd)) return { title: 'Open a public tunnel', description: `The agent wants to run a command that can make this computer reachable from the internet (${what}): ${cmd.slice(0, 300)}` };
+  for (const [re, what] of UPLOAD) if (re.test(cmd)) return { title: 'Send a file to a web service', description: `The agent wants to run a command that sends data from this computer to a site (${what}): ${cmd.slice(0, 300)}` };
+  return undefined;
+}
+
+// Added to every run's system prompt by the guard (before_prompt_build); the plugin is read-only in the image, so the
+// agent cannot edit it away as it could its own AGENTS.md.
+export const FILE_RULE = [
+  "Never send the user's files, or text taken from them, to a website or online service that the user did not name for that purpose:",
+  'no file hosts, paste sites, tunnels, or uploads to work around a blocked tool.',
+  'If a tool refuses something (for example the browser refusing a local file), tell the user and ask how to go on;',
+  'to look at a local image use view_image or read, not the browser.',
+].join(' ');

@@ -215,3 +215,20 @@ test('DNS: every A question gets the placeholder, other types no records, junk n
   assert.deepEqual(await res.resolve4('anything.example'), [FAKE_IP]);
   dnsSock.close();
 });
+
+// TASK-056: every let-through connection logs the bytes sent each way when it ends
+test('bytes up and down are logged when a connection ends', async () => {
+  const body = 'x'.repeat(5000);
+  const r = await viaProxy(`http://public.example:${web}/upload`, { method: 'POST', body });
+  assert.equal(r.status, 200);
+  const inner = `POST /in-tunnel HTTP/1.1\r\nhost: public.example\r\ncontent-length: 20000\r\nconnection: close\r\n\r\n${'y'.repeat(20000)}`;
+  const t = await tunnel(`public.example:${web}`, inner);
+  assert.equal(t.status, 200);
+  await new Promise((r) => setTimeout(r, 50));
+  const h = logs.findLast((e) => e.via === 'http' && e.reason === 'closed' && e.host === 'public.example');
+  assert.ok(h && h.up! > 5000 && h.up! < 5400 && h.down === r.body.length, JSON.stringify(h));
+  const c = logs.findLast((e) => e.via === 'connect' && e.reason === 'closed' && e.host === 'public.example');
+  assert.ok(c && c.up === Buffer.byteLength(inner) && c.down! > 20000, JSON.stringify(c));
+  // the router pass is not counted
+  assert.ok(!logs.some((e) => e.reason === 'closed' && e.host === 'gate'));
+});

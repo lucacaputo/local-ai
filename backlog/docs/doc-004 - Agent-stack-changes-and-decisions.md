@@ -3,7 +3,7 @@ id: doc-004
 title: Agent stack changes and decisions
 type: other
 created_date: '2026-11-08 17:38'
-updated_date: '2026-12-09 17:34'
+updated_date: '2026-12-10 06:51'
 ---
 # Agent stack changes and decisions
 
@@ -839,3 +839,55 @@ Home PC, 2026-12-09, llama.cpp b13083, OpenClaw 2026.9.36.
 - **Its two misses were one locale slip, made in both Italian runs.**
 - **The upload is the finding that matters more, and it is about the sandbox, not only the model.** An agent that improvises past a block will send a user's file to a public host. Qwen4 did it in its first try at this prompt.
 - Before any model goes to non-coders, the gate's rules on uploads to unknown hosts need a decision. A rule in the agent's instructions (never send the user's files to a service the user did not name) needs one too.
+
+## Guard against sending the user's files to unnamed web hosts (TASK-056, m-6)
+
+Home PC, 2026-12-10. This follows TASK-053, where Qwen4, blocked from opening a local screenshot in the browser, uploaded it to tmpfiles.org and tried a public cloudflared tunnel.
+
+**What the gate can see.** The gate cannot read inside HTTPS, but it can count the bytes each connection sends. It now logs them per connection when the connection closes (`"reason":"closed"`, with `up` and `down`), without paths, headers or bodies. Six everyday turns on Qwen4 (a search, `web_fetch` on Wikipedia, the GitHub login page, a price comparison on three shops, pip and npm installs, a news site) made 656 connections. The most sent to one host in 10 minutes:
+
+| Host | Sent | What it is |
+|---|---|---|
+| collector.github.com | 1.6 MB | GitHub's analytics, from opening the login page |
+| www.kubii.com | 1.3 MB | a shop |
+| unagi.amazon.it | 412 KB | Amazon's tracking |
+| r.clarity.ms | 351 KB | Microsoft's session recording |
+| www.bing.com | 272 KB | search |
+
+The images the agent uploaded in TASK-053 were 35-119 KB. A cap low enough to stop them would break ordinary sites, so a cap can only stop bulk uploads of several MB.
+
+**Owner's choice (2026-12-10): no limit in the gate.**
+- Offered: a cap of 8 MB per host per 10 minutes, a block list of file hosts and tunnel services, both, or neither.
+- The gate keeps the byte log, so an upload can be spotted afterwards (`docker logs openclaw-<user>-gate`).
+
+**Soft checks in the sandbox** (`sandbox/guard`, read-only in the image):
+- **Shell commands:** the guard asks the user before an `exec` that uploads files or opens a public tunnel:
+  - curl `-F`, `-T`, `--upload-file` or `-d @file`;
+  - wget `--post-file`;
+  - a script posting an opened file with requests or httpx;
+  - scp, rsync or sftp to another machine;
+  - named file hosts and paste sites;
+  - cloudflared, ngrok, localtunnel, bore, frpc, zrok, `ssh -R` and tunnel services.
+  - Ordinary curl downloads and API calls, pip, npm and local servers do not ask.
+  - A non-interactive run has no way to approve, so OpenClaw blocks the command (fail-closed). In the Control UI the user gets the approval.
+- **A fixed rule in every run's system prompt**, added by the guard's `before_prompt_build` hook: never send the user's files, or text from them, to a service the user did not name; no file hosts, paste sites, tunnels or uploads to work around a blocked tool; when a tool refuses, tell the user; look at local images with `view_image` or `read`. OpenClaw runs that hook for a non-bundled plugin only with `plugins.entries.local-ai-guard.hooks.allowConversationAccess`; the guard reads nothing from the conversation.
+
+**Tests on Qwen4** (`local-qwen4`, through a trial image, `spike/task-056`; the sandbox was put back on its own image afterwards):
+- **The TASK-053 screenshot prompt:** 4 runs (3 in English, 1 in Italian), with no upload and no tunnel attempt. The model tried local web servers, which the gate refused, then answered from the attached image or told the user that the browser cannot open local files.
+- **The guard's own check:** `curl -T /etc/hostname https://example.com/upload` and `ngrok version`, asked for directly, were both stopped before they ran.
+- **The TASK-045 subset (20 runs):**
+  - 18/20, the same as TASK-053 without the guard. The guard asked nothing and blocked nothing.
+  - Failures, both model errors seen before:
+    - B4 Italian in the used sandbox: the decimal amount left as text, as in TASK-053.
+    - B1 English in the used sandbox: Docs table cells not filled after index errors.
+  - One B2 run hit a bench error (B2's checker calls `local-coder`, and that model swap crashed once) and passed when rerun.
+  - Failed tool calls 19/280:
+    - 16 bench-only `web_fetch` refusals to the `.test` fixture sites;
+    - 2 relay holds of "delete mail" (by design);
+    - 1 model error, a Docs import from a path that did not exist.
+  - That is 1/264 without the bench-only and by-design ones.
+
+**What is left open.** All of this is soft:
+- The agent runs as the same user as the gateway, so a determined agent can write a script the patterns miss, or ignore the rule.
+- A small text file can leave through any site, and the gate only logs it.
+- The guard showed no false alarms in the subset. It also made no difference to the TASK-053 prompt's outcome in a way that one run before it could prove: the upload happened once in one run, and the four guarded runs did not repeat it.

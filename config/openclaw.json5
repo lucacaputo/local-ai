@@ -92,11 +92,14 @@
 
   // Plugins and skills only from this list (AF10); the memory plugin would schedule its own model runs.
   // bundle-mcp: the MCP client (openclaw.google.json5 adds the Google server). local-ai-guard (sandbox/guard, TASK-044):
-  // asks the user before browser actions that submit, buy, post, delete or sign in.
+  // asks the user before browser actions that submit, buy, post, delete or sign in, and (TASK-056) before shell
+  // uploads and public tunnels, and adds a rule against sending the user's files to unnamed services to the prompt.
   plugins: {
     allow: ["browser", "bundle-mcp", "local-ai-guard"],
     load: { paths: ["/etc/openclaw/plugins/local-ai-guard"] },
-    entries: { "local-ai-guard": { enabled: true } },
+    // allowConversationAccess: OpenClaw lets a non-bundled plugin's before_prompt_build hook run only with it; the guard
+    // reads nothing from the conversation, it only appends its fixed rule (TASK-056)
+    entries: { "local-ai-guard": { enabled: true, hooks: { allowConversationAccess: true } } },
     slots: { memory: "none" },
   },
   skills: { allowBundled: ["browser-automation"], workshop: { autonomous: { mode: "off" } } },
