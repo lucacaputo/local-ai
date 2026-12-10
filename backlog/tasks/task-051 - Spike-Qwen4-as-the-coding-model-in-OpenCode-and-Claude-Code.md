@@ -1,11 +1,11 @@
 ---
 id: TASK-051
 title: 'Spike: Qwen4 as the coding model in OpenCode and Claude Code'
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-09 00:21'
-updated_date: '2026-12-09 14:35'
+updated_date: '2026-12-10 08:50'
 labels: []
 milestone: m-9
 dependencies:
@@ -32,7 +32,7 @@ The coding stack has two clients on the router: Claude Code (scripts\claude-loca
 <!-- AC:BEGIN -->
 - [x] #1 A trial Qwen4 entry is served by llama-swap and the router under its own name with the window and cache chosen in the previous spikes, and both clients list it (a trial OpenCode config and claude-settings passed with -ClientConfig, not the installed ones)
 - [x] #2 OpenCode on the PC: a session reads files, edits, runs the allowed commands, asks before the others (the permission list in config/opencode.json still applies), uses thinking at reasoningEffort medium, and finishes a multi-file edit with tests; any tool-call or template error is recorded with its fix
-- [ ] #3 OpenCode on the Mac (TASK-038 setup) runs the same session against the PC over the tailnet
+- [x] #3 OpenCode on the Mac (TASK-038 setup) runs the same session against the PC over the tailnet
 - [x] #4 Claude Code through the router does the same session; the context and output limits (CLAUDE_CODE_MAX_CONTEXT_TOKENS, the file read cap) are set to the window chosen in the long-context spike, and autocompaction is triggered once on purpose and the session continues correctly after it
 - [x] #5 The reasoning effort levels (low, medium, high) are compared on two quality tasks (t1, t5) for time and pass, since Qwen4's default thinking may differ from Qwen3.8's
 - [x] #6 An image (a screenshot) sent from OpenCode is read correctly if OpenCode supports image input with this provider; otherwise that is recorded
@@ -103,4 +103,12 @@ Config changes to switch the clients to Qwen4 (not applied; the trial files in s
 ```
 - The read cap stays at 8000: larger reads fill the window faster per step, and nothing in these runs hit the cap.
 - If local-coder-vision also moves to Qwen4 it becomes the same entry (320K with the projector), so local-coder and local-coder-vision can merge.
+
+Mac (AC3), 2026-12-10, owner on the Mac mini over the tailnet (router identity, no key): OpenCode with spike/task-051/opencode.trial.json (local-qwen4), interactive session on a copy of ts-demo with the t1 prompt: edit finished, npm test 8/8 (6 new), hidden t1 tests 5/5; 'node -e' was asked before running (permission list applies); no errors or warnings. opencode-local.sh always loads config/opencode.json, so the run set OPENCODE_CONFIG, LOCAL_AI_ROUTER_URL and LOCAL_AI_ROUTER_KEY=tailscale-identity by hand.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Qwen4 (local-qwen4 trial entry: Q4_K_M, 320K, q4_0 cache, MTP 4, vision) works in both coding clients through the router. OpenCode on the PC and on the Mac over the tailnet: multi-file edits with tests pass, the permission list still asks, images are read once the model entry declares image input. Claude Code: t1/t2 pass; compaction works at large windows (small windows plus t6's 10-12K-token writes trip its refill breaker, not a model fault). Effort: Qwen4 has no 'medium' (400), template default is high; xhigh was fastest on t5 in a small sample. The client config diffs to switch to Qwen4 are in the notes, not applied to the installed configs.
+<!-- SECTION:FINAL_SUMMARY:END -->
