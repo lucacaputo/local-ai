@@ -12,100 +12,41 @@ macros:
   llama-server: >
     ${env.LOCAL_AI_ROOT}\bin\llama.cpp-b13083\llama-server.exe
     --host 127.0.0.1 --port ${PORT}
-  # 160K context (TASK-020, TASK-036). Keep in sync with CLAUDE_CODE_MAX_CONTEXT_TOKENS in claude-settings.json
-  # and the context limit in opencode.json.
-  ctx: 163840
+  # 320K context shared by 2 slots (TASK-049/050, chosen in doc-004). Keep in sync with CLAUDE_CODE_MAX_CONTEXT_TOKENS
+  # in claude-settings.json, the context limit in opencode.json and contextWindow in openclaw.json5.
+  ctx: 327680
 
 models:
-  # Qwen3.8 27B UD-Q6_K with MTP speculative decoding; the MTP head is inside the GGUF (TASK-033, TASK-036).
-  # Draft 3 measured 149 tok/s short and 79 tok/s at a full 160K prompt (Qwen3.6 Q6_K: 62 / 41); 29.4 GB of VRAM.
+  # Qwen4-35B-A3B UD-Q4_K_M with MTP speculative decoding and the vision projector (TASK-051 to TASK-057); 29.1 GB of
+  # VRAM. One model for the coding clients and the agent sandbox, so switching between them never reloads it.
   "local-coder":
     name: "Local Coder"
-    description: "Qwen3.8 27B UD-Q6_K with MTP, coding and agentic edits"
+    description: "Qwen4-35B-A3B UD-Q4_K_M with MTP and vision, 320K, coding and the agent sandbox"
     # unload the weights after 5 minutes without requests (PRD F5)
     ttl: 300
     # local-light is an alias of the coder (PRD F2, O3)
     aliases:
       - "local-light"
-    # Default thinking effort when the request names none (the template's own default is xhigh). Medium passed the
-    # TASK-034 tasks in about half the time of xhigh, with no answer cut at the output cap (TASK-036). Claude Code's
-    # requests never name one through the router; OpenCode can set it per model. Set as an environment variable:
-    # on Windows llama-swap passes quotes in cmd through, so a JSON argument does not survive there.
-    env:
-      - 'LLAMA_ARG_CHAT_TEMPLATE_KWARGS={"reasoning_effort":"medium"}'
-    cmd: |
-      ${llama-server}
-      -m ${env.LOCAL_AI_ROOT}\models\Qwen3.8-27B-UD-Q6_K.gguf
-      --jinja -c ${ctx} -ngl 99 -fa on
-      # read the weights into memory instead of mapping the file: the mapped GGUF kept about 20 GB of RAM in use
-      # while loaded; -lm none frees it, loads faster and uses the same VRAM (TASK-049)
-      -lm none
-      # 2 slots: a background request no longer waits behind a long generation (TASK-005 measurement)
-      --parallel 2 -kvu
-      --cache-type-k q8_0 --cache-type-v q8_0
-      --spec-type draft-mtp --spec-draft-n-max 3 --spec-draft-type-k q8_0 --spec-draft-type-v q8_0
-      # unsloth's template with one change: a later system message gets its own turn instead of an error (TASK-033)
-      --chat-template-file ${env.LOCAL_AI_REPO}\config\qwen3.8-chat-template.jinja
-
-  # Trial entry (TASK-039): local-coder plus the vision projector, for the agent stack (decision-013). Port 10002
-  # (llama-swap orders ports by name); ai-up's port check, ai-down and the control service know only 10001.
-  # llama-swap runs one model at a time, so loading this one unloads local-coder.
-  # The chosen 32 GB entry (doc-004, option A): 128K instead of 160K, since 160K plus the projector leaves 0.8 GB of
-  # VRAM; 30.3 GB in use, 85 tok/s at a full prompt. It replaces local-coder after the bake-off (TASK-045).
-  "local-coder-vision":
-    name: "Local Coder Vision (trial)"
-    description: "local-coder with the Qwen3.8 vision projector, TASK-039 trial"
-    ttl: 300
-    env:
-      - 'LLAMA_ARG_CHAT_TEMPLATE_KWARGS={"reasoning_effort":"medium"}'
-    cmd: |
-      ${llama-server}
-      -m ${env.LOCAL_AI_ROOT}\models\Qwen3.8-27B-UD-Q6_K.gguf
-      --mmproj ${env.LOCAL_AI_ROOT}\models\Qwen3.8-27B-mmproj-F16.gguf
-      # at least 2,048 tokens per image: the default (~1,050 for a 1280x800 screenshot) misread 10 px text
-      --image-min-tokens 2048
-      --jinja -c 131072 -ngl 99 -fa on
-      -lm none
-      --parallel 2 -kvu
-      --cache-type-k q8_0 --cache-type-v q8_0
-      --spec-type draft-mtp --spec-draft-n-max 3 --spec-draft-type-k q8_0 --spec-draft-type-v q8_0
-      --chat-template-file ${env.LOCAL_AI_REPO}\config\qwen3.8-chat-template.jinja
-
-  # Trial entry (TASK-051): Qwen4-35B-A3B UD-Q4_K_M, the entry chosen in TASK-049/TASK-050 (doc-004): 320K shared by
-  # 2 slots, q4_0 cache, MTP draft 4, vision projector; 29.1 GB. The draft head's batch is 128 so the projector fits.
-  # Port 10003 (llama-swap orders ports by name). The model is two files; llama-server loads the second (the n-gram
-  # table, kept on the CPU by -ot) from the first's name. Qwen4 has no reasoning_effort "medium" (xhigh, high, low,
-  # off), and a request without thinking must send enable_thinking=false: llama-server sets it true by default.
-  "local-qwen4":
-    name: "Local Qwen4 (trial)"
-    description: "Qwen4-35B-A3B UD-Q4_K_M with MTP and vision, 320K, TASK-051 trial"
-    ttl: 300
+    # No reasoning_effort default: Qwen4's template accepts xhigh, high, low and off, and uses high when the request
+    # names none (TASK-051); "medium" is rejected with a 400. A request without thinking must send
+    # enable_thinking=false, since llama-server sets it true by default.
+    # The model is two files; llama-server loads the second (the n-gram table, kept on the CPU by -ot) from the
+    # first's name. No --chat-template-file: the GGUF's template accepts a later system message.
     cmd: |
       ${llama-server}
       -m ${env.LOCAL_AI_ROOT}\models\qwen4\Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf
       --mmproj ${env.LOCAL_AI_ROOT}\models\qwen4\mmproj-F16.gguf
+      # at least 2,048 tokens per image: the default misread 10 px text in screenshots (TASK-039)
       --image-min-tokens 2048
-      --jinja -c 327680 -ngl 99 -fa on -lm none
+      --jinja -c ${ctx} -ngl 99 -fa on
+      # read the weights into memory instead of mapping the file (TASK-049)
+      -lm none
       -ot per_layer_token_embd=CPU --fit off
+      # 2 slots: a background request no longer waits behind a long generation (TASK-005 measurement)
       --parallel 2 -kvu
       --cache-type-k q4_0 --cache-type-v q4_0
+      # the draft head's batch is 128 so the projector fits (TASK-050)
       --spec-type draft-mtp --spec-draft-n-max 4 --spec-draft-type-k q8_0 --spec-draft-type-v q8_0
       --spec-draft-n-ubatch 128
       # the model card's thinking-mode sampling, used when the client sends none
-      --temp 1.0 --top-p 0.95 --top-k 20
-
-  # Trial entry (TASK-052): the same flags with the Q5_K_M weights at 160K (no projector), to see whether more
-  # precision than Q4_K_M changes quality on the bench/quality set. Port 10004.
-  "local-qwen4-q5":
-    name: "Local Qwen4 Q5 (trial)"
-    description: "Qwen4-35B-A3B UD-Q5_K_M with MTP, 160K, TASK-052 trial"
-    ttl: 300
-    cmd: |
-      ${llama-server}
-      -m ${env.LOCAL_AI_ROOT}\models\qwen4\Qwen4-35B-A3B-UD-Q5_K_M-00001-of-00002.gguf
-      --jinja -c 163840 -ngl 99 -fa on -lm none
-      -ot per_layer_token_embd=CPU --fit off
-      --parallel 2 -kvu
-      --cache-type-k q4_0 --cache-type-v q4_0
-      --spec-type draft-mtp --spec-draft-n-max 4 --spec-draft-type-k q8_0 --spec-draft-type-v q8_0
       --temp 1.0 --top-p 0.95 --top-k 20

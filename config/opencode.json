@@ -62,13 +62,17 @@
       "models": {
         "local-coder": {
           "name": "Local Coder",
-          "limit": { "context": 163840, "output": 32000 },
-          "options": { "reasoningEffort": "medium" }
+          "limit": { "context": 327680, "output": 32000 },
+          "attachment": true,
+          "modalities": { "input": ["text", "image"], "output": ["text"] },
+          "options": { "reasoningEffort": "high" }
         },
         "local-light": {
           "name": "Local Light",
-          "limit": { "context": 163840, "output": 32000 },
-          "options": { "reasoningEffort": "medium" }
+          "limit": { "context": 327680, "output": 32000 },
+          "attachment": true,
+          "modalities": { "input": ["text", "image"], "output": ["text"] },
+          "options": { "reasoningEffort": "high" }
         }
       }
     }

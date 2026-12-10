@@ -38,18 +38,25 @@
   # One entry per model file; Name is the llama-swap / LiteLLM model that serves it (config\llama-swap.yaml).
   Models  = @(
     @{
-      Name   = 'local-coder'   # also serves local-light (alias); carries the MTP head (blk.64.nextn.*), TASK-033/036
-      File   = 'Qwen3.8-27B-UD-Q6_K.gguf'
-      Url    = 'https://huggingface.co/unsloth/Qwen3.8-27B-GGUF/resolve/main/Qwen3.8-27B-UD-Q6_K.gguf'
-      Size   = 21983677344
-      Sha256 = 'c9c206812fbe4ac7b76a729e25928b63f2ae89d37f69da7a71c20aec763cd436'
+      Name   = 'local-coder'   # also serves local-light (alias); the model with its MTP head (TASK-049/050, TASK-057)
+      File   = 'qwen4\Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf'
+      Url    = 'https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/main/UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf'
+      Size   = 23664328800
+      Sha256 = 'd37d19099ff3c2eebc58c0bea9e0919fb4a1a4697d61e6081660762489b5f433'
     }
     @{
-      Name   = 'local-coder-vision'   # vision projector for the same Qwen3.8 file (--mmproj), TASK-039
-      File   = 'Qwen3.8-27B-mmproj-F16.gguf'
-      Url    = 'https://huggingface.co/unsloth/Qwen3.8-27B-GGUF/resolve/main/mmproj-F16.gguf'
-      Size   = 927607488
-      Sha256 = 'cbb841a9ee0636b2ec172f5bb8df2ea8dfeb01e90fe7c6126581d662a0b4e43e'
+      Name   = 'local-coder'   # the n-gram table (engram, IQ4_NL), loaded from the first file's name and kept on the CPU
+      File   = 'qwen4\Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf'
+      Url    = 'https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/main/UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf'
+      Size   = 11520258240
+      Sha256 = '419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4'
+    }
+    @{
+      Name   = 'local-coder'   # vision projector (--mmproj), for the agent sandbox and OpenCode's image input
+      File   = 'qwen4\mmproj-F16.gguf'
+      Url    = 'https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/main/mmproj-F16.gguf'
+      Size   = 899283200
+      Sha256 = '3805de49141d2695d7d399ec67766b9f9d9b5f7b00050c1f3e78b3793be77ac6'
     }
   )
   MinCudaVersion = '13.0'   # the llama.cpp build is CUDA 13.5; CUDA 13 minor-version compatibility

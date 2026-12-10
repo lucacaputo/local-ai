@@ -23,7 +23,7 @@
     },
   },
 
-  // The router, local models only (decision-013). Option A of TASK-039: 131072 tokens shared by two slots.
+  // The router, local models only (decision-013). The same model as the coding clients (TASK-057), so no reload between them.
   models: {
     mode: "replace",
     catalogRefresh: { enabled: false },
@@ -36,12 +36,12 @@
         timeoutSeconds: 600,   // a cold model load takes about 15 s, a long prompt minutes
         models: [
           {
-            id: "local-coder-vision",
-            name: "Qwen3.8 27B (local)",
+            id: "local-coder",
+            name: "Qwen4 35B-A3B (local)",
             reasoning: true,
             input: ["text", "image"],
             cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-            contextWindow: 131072,
+            contextWindow: 327680,   // the local-coder entry, 320K shared by two slots (config/llama-swap.yaml)
             maxTokens: 32000,   // as the coding clients (config/opencode.json)
           },
         ],
@@ -51,7 +51,7 @@
 
   agents: {
     defaults: {
-      model: { primary: "local/local-coder-vision" },
+      model: { primary: "local/local-coder" },
       workspace: "/home/node/work",
       sandbox: { mode: "off" },   // the container is the sandbox; no nested Docker
       skills: ["browser-automation"],   // the agent's skills allowlist: only the browser plugin's own guide

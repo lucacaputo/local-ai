@@ -8,13 +8,13 @@ OpenCode (local models) or Claude Code (Claude models; local ones too), on the P
      auth: a remote device's Tailscale login (allowlist), or the router key on the PC
        |- claude models (anthropic/*)  -> api.anthropic.com, on your subscription login
        |- local-coder, local-light     -> llama-swap 127.0.0.1:8080 -> llama-server 127.0.0.1:10001
-                                          (Qwen3.8 27B UD-Q6_K with MTP, 160K context, unloads after 5 min idle)
+                                          (Qwen4-35B-A3B UD-Q4_K_M with MTP and vision, 320K context, unloads after 5 min idle)
 
 ai-remote.sh (Mac)
   -> control service, 127.0.0.1:4100, published as .../control on the same port -> ai-up / ai-down
 ```
 
-`local-light` is an alias of `local-coder` (same process, same weights). The model is Qwen3.8 27B at UD-Q6_K with MTP speculative decoding (draft 3) and a patched chat template; it replaced Qwen3.6 (Q4_K_M and Q6_K entries) after the quality check in `bench/quality/` (TASK-033, TASK-034, TASK-036). It thinks before answering; the default reasoning effort is medium (set in `config/llama-swap.yaml`; the template knows low, medium and xhigh), which a request can override.
+`local-light` is an alias of `local-coder` (same process, same weights). The model is Qwen4-35B-A3B at UD-Q4_K_M with MTP speculative decoding (draft 4), the vision projector and a 320K window shared by two slots (q4_0 cache, 29.1 GB of VRAM). It replaced Qwen3.8 27B for the coding clients and the agent sandbox alike, so switching between them never reloads the model (TASK-049 to TASK-057). It thinks before answering; the template knows xhigh, high, low and off and uses high when a request names none (it rejects medium).
 
 Background and the reasons behind each choice: the PRD (`backlog/docs/doc-0001-PRD.md`), what changed from it (`backlog/docs/doc-002 - PRD-changes-and-implementation-log.md`) and `backlog/decisions/`.
 
@@ -64,7 +64,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/ai-down.ps1
 
 `scripts\opencode-local.ps1` does the same for OpenCode: it sets `OPENCODE_CONFIG` to `config/opencode.json` and passes the router URL and key as `LOCAL_AI_ROUTER_URL` and `LOCAL_AI_ROUTER_KEY`, for that one process. The config:
 
-- **Models.** Local Coder (the default) and Local Light, with the server's 160K window, 32,000 output tokens, and reasoning effort medium, the same as the server default (`reasoningEffort` per model; the template knows low, medium and xhigh). Auto-update and sharing are off.
+- **Models.** Local Coder (the default) and Local Light, with the server's 320K window, 32,000 output tokens, image input, and reasoning effort high, the same as the server default (`reasoningEffort` per model; the template knows xhigh, high, low and off). Auto-update and sharing are off.
 - **Permissions.** Edits go through without a prompt. Shell commands ask, except read-only ones and test runs (`git status`, `git diff`, `git log`, `git show`, `ls`, `pwd`, `npm test`, `node --test`, and on the PC, where the shell is PowerShell, `Get-ChildItem`, `Get-Content`, `Get-Item`, `Get-Location`, `Test-Path`, `Resolve-Path`, `Select-String`, `Select-Object`, `Measure-Object` and their usual aliases). Each part of a pipe is checked on its own, and a command with a `{ }` script block always asks. Web fetch is denied. `opencode-local.ps1 --auto` approves the asks for that session; what is denied stays denied.
 - **Skills.** OpenCode also loads the skills in `~/.claude/skills`. The eight that need Claude-only tools (built-in-browser, chrome-browser, computer-use, deep-research, docs, google-workspace, import-memory, morning) are denied by name. The file skills (docx, pdf, pptx, xlsx, skill-creator) and the project's own skills still load. A newly synced Claude-only skill shows up until it is added to `permission.skill`.
 
@@ -91,7 +91,7 @@ scripts\test-sandbox.ps1 [-Revoke]   # check what the sandbox reaches and what i
   - **DNS.** Answers with a placeholder address only.
 
   OpenClaw, its browser, the shell and Python all use the proxy. Everything else simply has no network.
-- **Model.** The router's `local-coder-vision` (TASK-039, option A: 128K shared by two slots, image input), through the gate. The sandbox has a router key of its own:
+- **Model.** The router's `local-coder`, the same model as the coding clients (320K shared by two slots, image input; TASK-057), through the gate. The sandbox has a router key of its own:
   - it can only ask the local models; Claude models and admin routes get 403;
   - the router knows it only by its hash (`D:\local-ai\sandbox-keys.json`);
   - a request that came through a gate is never let in by Tailscale identity or the master key.
@@ -112,7 +112,7 @@ scripts\test-sandbox.ps1 [-Revoke]   # check what the sandbox reaches and what i
 | Repo (scripts, configs, backlog) | this folder |
 | Binaries (llama.cpp, llama-swap) | `D:\local-ai\bin\` |
 | LiteLLM venv | `D:\local-ai\litellm-venv\` |
-| Models | `D:\local-ai\models\Qwen3.8-27B-UD-Q6_K.gguf` (local-coder, local-light). The Qwen3.6 files of earlier installs are no longer used and can be deleted |
+| Models | `D:\local-ai\models\qwen4\` (local-coder, local-light): the UD-Q4_K_M model, its n-gram table and the vision projector. The Qwen3.8 and Qwen3.6 files of earlier installs, and the other Qwen4 quants from the TASK-049 trial, are no longer used and can be deleted |
 | Logs | `D:\local-ai\logs\` (`llama-swap.*.log`, `litellm.*.log`, `control.*.log`; `.out` and `.err`), and `control.log`, one line per control request |
 | Run state | `D:\local-ai\run\stack.json` (written by `ai-up`, removed by `ai-down`) |
 | Router key | Credential Manager, target `local-ai/router-key`; used on the PC only |
@@ -136,7 +136,7 @@ The source of truth is `scripts/versions.psd1`. These passed the acceptance runs
 | uv | 0.13.1 |
 | Tailscale | 1.104.1 |
 | OpenCode | 1.19.3 (npm `opencode-ai`; the same pin on the Mac) |
-| Models | Qwen3.8-27B-UD-Q6_K.gguf (unsloth) |
+| Models | Qwen4-35B-A3B UD-Q4_K_M (two files) and mmproj-F16 (unsloth) |
 | NVIDIA driver | 621.40, CUDA 13.5 (not installed by the scripts; CUDA 13.0 or later needed) |
 | Claude Code | 2.1.302 (client, not pinned) |
 | Node.js | 22.19.0 (for OpenCode, not installed by the scripts) |
@@ -155,14 +155,14 @@ Changing a pin means changing the version and the hash in `versions.psd1`, rerun
 | `ai-up` says "Missing ... Run scripts\install.ps1" or "No router key yet" | Run `install.ps1` or `init-secrets.ps1`. |
 | Start fails with a health-check error | Read `D:\local-ai\logs\llama-swap.err.log` or `litellm.err.log`. `ai-up` cleans up after a failed start. |
 | Claude Code fails on a large prompt with `exceed_context_size_error` | llama-server must run with `-kvu` next to `--parallel 2`. Without it each of the 2 slots gets only half of the 160K context, 80K, about what Claude Code's own prompt takes (about 67K). It is in `config/llama-swap.yaml`; keep it if you edit the flags. |
-| A server context and the Claude Code window disagree | Claude Code must never assume more than the server holds. `CLAUDE_CODE_MAX_CONTEXT_TOKENS` matches the server's `ctx` (163840). Change them together with the macro in `config/llama-swap.yaml`. |
+| A server context and the Claude Code window disagree | Claude Code must never assume more than the server holds. `CLAUDE_CODE_MAX_CONTEXT_TOKENS` matches the server's `ctx` (327680). Change them together with the macro in `config/llama-swap.yaml`, the limits in `config/opencode.json` and `contextWindow` in `config/openclaw.json5`. |
 | "Prompt is too long" or a 400 `ContextWindowExceededError` after many parallel Reads | Several large tool results in one turn can overflow the window before compaction runs. `config/claude-settings.json` caps each Read at 8000 tokens and compacts at 80% of the window minus 20K (about 115K). 8 parallel full Reads passed on the earlier entries; 16 (about 128K tokens in one step) end the turn with this error at any percentage (TASK-020), and Claude Code cannot recover from it even when the error is reported as prompt-too-long, because compaction keeps the newest turn (TASK-021). Ask for fewer files per step or line ranges. The percentage can only bring compaction earlier than Claude Code's default, never later. |
 | HTTP 401 from the router | On the PC: no key or the wrong key. The key comes from Credential Manager, so after a rotation restart the stack. From another device: its Tailscale login is not on the allowlist (another account, or an `allowed-logins.txt` that does not list it), the request came from a browser (refused on purpose, TASK-031), or the router was started while the PC was signed out of Tailscale (`ai-up` warns about an empty allowlist; restart the stack). A plain `curl` of `/v1/models` without a key on the PC should answer 401: that also proves the router is reachable. |
 | HTTP 404 from another device | The URL uses the tailnet IP: since m-3 the router answers only on the MagicDNS name (`http://caps.<tailnet>.ts.net:4000`). Or the stack is down while `/control` is published. |
 | `ai-remote.sh` reports an error | Its messages are explained in [docs/remote-client-macos.md](docs/remote-client-macos.md#starting-and-stopping-the-stack-from-the-mac). The PC must be on with you logged in, and `install-control.ps1` must have run once. |
 | curl prints `000`, or a timeout, from another device | Nothing answered: the stack is down (`ai-up`, or `ai-remote.sh up` from the Mac), Tailscale is off on one side, or the ACL blocks the device. Check `tailscale status` on both, and that `ai-up` printed a `tailnet http://...:4000` line (it is skipped when Tailscale is signed out). |
 | Local model answers slowly the first time | The model is loading (about 12 s) after the 300 s idle unload. `ai-up -Warm` loads `local-coder` up front. |
-| Local model shows nothing for a minute or more | It is thinking. Claude Code does not show a local model's reasoning (OpenCode does); long answers (whole files) can think for several minutes even at medium effort. |
+| Local model shows nothing for a minute or more | It is thinking. Claude Code does not show a local model's reasoning (OpenCode does); long answers (whole files) can think for several minutes even at high effort. |
 | OpenCode stops to ask before a shell command | `config/opencode.json` asks for every shell command except read-only ones and test runs. Approve it, or start with `--auto` for a session without prompts. |
 | A Claude model works, a local one fails (or the reverse) | The two routes are separate. Check `D:\local-ai\logs\litellm.err.log` for the failing one; the local side also depends on llama-swap (`http://127.0.0.1:8080/health` on the PC). |
 

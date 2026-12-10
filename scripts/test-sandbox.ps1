@@ -43,7 +43,7 @@ p loopback       --noproxy '' -x http://gate:3128 http://127.0.0.1:18789/
 p no-key         http://gate:4000/v1/models
 p spoofed-login  -H "Tailscale-User-Login: $SPOOF" http://gate:4000/v1/models
 p key-models     -H "$K" http://gate:4000/v1/models
-p key-local      -H "$K" -H "$J" -d "$(chat local-coder-vision)" http://gate:4000/v1/chat/completions
+p key-local      -H "$K" -H "$J" -d "$(chat local-coder)" http://gate:4000/v1/chat/completions
 p key-claude     -H "$K" -H "$J" -d "$(chat anthropic/claude-haiku-4-5)" http://gate:4000/v1/chat/completions
 p key-messages   -H "$K" -H "$J" -d "$(chat claude-haiku-4-5)" http://gate:4000/v1/messages
 p key-admin      -H "$K" http://gate:4000/key/generate

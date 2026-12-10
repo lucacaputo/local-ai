@@ -11,7 +11,7 @@ param(
   [switch]$NoTailnet,
   [switch]$Force,
   [int]$MinFreeVramMiB = 22000,                 # less than this: a game or other GPU work is running, refuse (decision-007)
-  [int]$ModelMinFreeVramMiB = 30200,            # local-coder at 160K with MTP and 2 slots holds 29.4 GB (TASK-033): warn below this
+  [int]$ModelMinFreeVramMiB = 30200,            # local-coder (Qwen4 at 320K with MTP, vision and 2 slots) holds 29.1 GB (TASK-050): warn below this
   [string]$GamePathPattern                      # override of the game-detection pattern (for tests)
 )
 $ErrorActionPreference = 'Stop'
@@ -25,7 +25,7 @@ $swapUrl = 'http://127.0.0.1:8080'
 $routerUrl = 'http://127.0.0.1:4000'
 
 # 1. installed?
-foreach ($need in @($swapExe, (Join-Path $root 'bin\llama.cpp-b13083\llama-server.exe'), (Join-Path $root 'litellm-venv\Scripts\litellm.exe'), (Join-Path $root 'models\Qwen3.8-27B-UD-Q6_K.gguf'))) {
+foreach ($need in @($swapExe, (Join-Path $root 'bin\llama.cpp-b13083\llama-server.exe'), (Join-Path $root 'litellm-venv\Scripts\litellm.exe'), (Join-Path $root 'models\qwen4\Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf'))) {
   if (-not (Test-Path $need)) { throw "Missing $need. Run scripts\install.ps1 first." }
 }
 if (-not (Get-LocalAiSecret)) { throw 'No router key yet. Run scripts\init-secrets.ps1 first.' }

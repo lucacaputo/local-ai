@@ -3,7 +3,7 @@
 #
 #   scripts\install.ps1                  install what is missing under -Root
 #   scripts\install.ps1 -CheckOnly       report what is present/missing, change nothing (exit 2 if work is needed)
-#   scripts\install.ps1 -SkipModel       skip the 16 GB model download
+#   scripts\install.ps1 -SkipModel       skip the 36 GB model download
 #
 # Missing uv and Tailscale are installed with winget, and OpenCode with npm, at the pinned versions
 # (Tailscale shows a Windows permission prompt and needs a one-time sign-in afterwards). The NVIDIA

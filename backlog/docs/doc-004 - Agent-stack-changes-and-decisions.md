@@ -3,7 +3,7 @@ id: doc-004
 title: Agent stack changes and decisions
 type: other
 created_date: '2026-11-08 17:38'
-updated_date: '2026-12-10 06:51'
+updated_date: '2026-12-10 09:03'
 ---
 # Agent stack changes and decisions
 
@@ -891,3 +891,24 @@ The images the agent uploaded in TASK-053 were 35-119 KB. A cap low enough to st
 - The agent runs as the same user as the gateway, so a determined agent can write a script the patterns miss, or ignore the rule.
 - A small text file can leave through any site, and the gate only logs it.
 - The guard showed no false alarms in the subset. It also made no difference to the TASK-053 prompt's outcome in a way that one run before it could prove: the upload happened once in one run, and the four guarded runs did not repeat it.
+
+## Qwen4 becomes the local model for coding and the sandbox (TASK-057, m-9)
+
+**Decision.** The owner's choice (2026-12-10), after TASK-051 to TASK-056:
+- Qwen4-35B-A3B UD-Q4_K_M replaces Qwen3.8 27B as `local-coder` (and its alias `local-light`).
+- It uses the entry chosen in TASK-049/050: 320K shared by 2 slots, q4_0 cache, MTP draft 4, the vision projector, 29.1 GB of VRAM.
+- The OpenClaw sandbox uses the same `local-coder`, not a separate vision entry. One model stays loaded, so moving between coding and the sandbox never reloads it. The hybrid setup in TASK-054 is no longer needed.
+
+**What changed:**
+- `config/llama-swap.yaml`: one model, `local-coder` on port 10001, with the `local-qwen4` flags. The trial entries `local-qwen4` and `local-qwen4-q5`, and Qwen3.8's `local-coder-vision`, are gone, and `config/litellm.yaml` matches. The patched Qwen3.8 chat template and its `reasoning_effort` medium default are no longer used: Qwen4's template rejects medium and uses high when none is named.
+- `config/opencode.json`: a 327680 window, image input, `reasoningEffort` high. `config/claude-settings.json`: `CLAUDE_CODE_MAX_CONTEXT_TOKENS` 327680.
+- `config/openclaw.json5`: `local-coder`, `contextWindow` 327680.
+- `scripts/versions.psd1`: the three Qwen4 files (model, n-gram table, projector) with size and SHA-256, so `install.ps1` downloads and checks them. `ai-up` checks for the model file. ai-up, ai-down and the control service already knew port 10001.
+- Qwen3.8's files stay on disk, unused.
+
+**Checks after `ai-down` and `ai-up`, with the installed configs:**
+- `install.ps1 -CheckOnly`: all ok, including the three Qwen4 files.
+- Quality task t1: Claude Code passed in 30 s, OpenCode in 12 s. Both had 5/5 hidden tests and no tool errors, at about 275 tok/s.
+- `scripts\test-sandbox.ps1`: all checks passed; the sandbox key gets an answer from `local-coder`.
+- Agent task B6-web (English, used sandbox): passed in 18.5 s.
+- One llama-server served the clients and the sandbox.
