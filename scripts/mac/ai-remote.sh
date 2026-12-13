@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Checks, starts or stops the local AI stack on the PC from macOS, through the control service
+# Checks, starts or stops the local AI stack and the owner's agent sandbox (TASK-059) on the PC from macOS, through the control service
 # (scripts\control-service.py) that the PC publishes under /control on the router's tailnet port
 # (TASK-025, TASK-026, TASK-027). No key: as for claude-local.sh, tailscale serve tells the PC which
 # Tailscale login is calling. The PC answers in JSON, turned into text by osascript (JavaScript), which
@@ -10,7 +10,7 @@ set -euo pipefail
 
 case "${1:-}" in
   status) method=GET; max=20 ;;
-  up|down) method=POST; max=330 ;;   # the PC gives ai-up and ai-down 300 s
+  up|down) method=POST; max=450 ;;   # the PC gives ai-up and ai-down 420 s (Docker Desktop may have to start)
   *) echo "Usage: $0 status|up|down" >&2; exit 2 ;;
 esac
 cmd="$1"
@@ -35,6 +35,15 @@ function stackLine(s) {
     (s.running ? "" : " Run ai-remote.sh down, then up.");
   if (s.vram_used_mib != null) line += " VRAM: " + s.vram_used_mib + " of " + s.vram_total_mib + " MiB used.";
   if (s.running) line += " Running now: ai-" + s.running + ".";
+  var agent = {
+    "ready": "Agent ready: " + s.control_ui,
+    "starting": "Agent starting.",
+    "exited": "Agent stopped.",
+    "not created": "Agent not created yet.",
+    "docker not running": "Agent off: Docker Desktop is not running on the PC (ai-remote.sh up starts it).",
+    "docker not installed": "Agent unavailable: Docker Desktop is not installed on the PC."
+  }[s.sandbox];
+  if (s.sandbox) line += "\n" + (agent || "Agent: " + s.sandbox + ".");
   return line;
 }
 function run(argv) {
@@ -53,8 +62,8 @@ JS
 body="$(mktemp)"; err="$(mktemp)"
 trap 'rm -f "$body" "$err"' EXIT
 case "$cmd" in
-  up) echo "Starting the stack on the PC (about 15 s)..." ;;
-  down) echo "Stopping the stack on the PC..." ;;
+  up) echo "Starting the stack and the agent on the PC (about 30 s; a few minutes if Docker Desktop has to start)..." ;;
+  down) echo "Stopping the agent and the stack on the PC..." ;;
 esac
 w="$(curl -sS -o "$body" -w '%{http_code} %{time_connect}' --connect-timeout 10 -m "$max" -X "$method" "$router/control/$cmd" 2>"$err")" && rc=0 || rc=$?
 code="${w%% *}"

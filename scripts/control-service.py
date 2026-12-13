@@ -1,11 +1,12 @@
 """Control service: starts and stops the local AI stack on request, so it can be run from another device
 (m-3, TASK-025). It only runs scripts\\ai-up.ps1 and scripts\\ai-down.ps1, without parameters; it never
-starts the stack by itself and holds no GPU memory.
+starts the stack by itself and holds no GPU memory. Since TASK-059 those also start and stop the owner's agent
+sandbox (and Docker Desktop, if it is not running), so they get ACTION_TIMEOUT.
 
 Listens on 127.0.0.1:4100. tailscale serve publishes it under /control on tailnet port 4000 and strips
 that prefix (TASK-022). Routes:
   GET  /health  no auth; for the launcher's readiness check
-  GET  /status  router, llama-swap, loaded model, VRAM, running action
+  GET  /status  router, llama-swap, loaded model, VRAM, agent sandbox and its Control UI link, running action
   POST /up      runs ai-up.ps1 (game guard included)
   POST /down    runs ai-down.ps1
 A request is let in only when tailscale serve forwarded it from a login on the router's allowlist
@@ -30,6 +31,8 @@ SCRIPTS = os.path.dirname(os.path.abspath(__file__))
 ROOT = sys.argv[1] if len(sys.argv) > 1 else os.environ.get("LOCAL_AI_ROOT", r"D:\local-ai")
 LOG = os.path.join(ROOT, "logs", "control.log")
 ALLOWED_TTL, ALLOWED_RETRY = 60, 5   # seconds between re-reads of the allowlist: while it has logins / while empty
+ACTION_TIMEOUT = 420   # s: Docker Desktop start (up to 120) + the stack + the sandbox (up to about 90)
+SANDBOX, SANDBOX_PORT = "openclaw-owner", 18789   # scripts\sandbox.ps1: the owner's container and gateway port
 MODEL_PORTS = {10001: "local-coder"}   # llama-server port from config\llama-swap.yaml (one model)
 
 _action_lock = threading.Lock()
@@ -93,10 +96,30 @@ def _vram():
         return None, None
 
 
+def _sandbox():
+    """(state, Control UI link) of the owner's sandbox. state: ready, starting, exited (stopped), not created,
+    docker not running, docker not installed."""
+    fmt = '{{.State.Status}}{{range .Config.Env}}{{if eq (index (split . "=") 0) "OPENCLAW_PUBLIC_ORIGIN"}} {{.}}{{end}}{{end}}'
+    try:
+        p = subprocess.run(["docker", "inspect", "-f", fmt, SANDBOX], capture_output=True, text=True, errors="replace", timeout=15)
+    except FileNotFoundError:
+        return "docker not installed", None
+    except Exception:
+        return "docker not running", None
+    if p.returncode != 0:
+        return ("not created" if "no such" in (p.stdout + p.stderr).lower() else "docker not running"), None
+    state, _, env = p.stdout.strip().partition(" ")
+    origin = env.partition("=")[2] or None
+    if state == "running":
+        state = "ready" if _http_ok(f"http://127.0.0.1:{SANDBOX_PORT}/readyz") else "starting"
+    return state, origin
+
+
 def _status():
     router = _http_ok("http://127.0.0.1:4000/health/liveliness")
     swap = _http_ok("http://127.0.0.1:8080/health")
     used, total = _vram()
+    sandbox, control_ui = _sandbox()
     return {
         "stack": "up" if router and swap else ("partial" if router or swap else "down"),
         "router": router,
@@ -104,6 +127,8 @@ def _status():
         "model_loaded": next((name for port, name in MODEL_PORTS.items() if _listening(port)), None),
         "vram_used_mib": used,
         "vram_total_mib": total,
+        "sandbox": sandbox,
+        "control_ui": control_ui,
         "running": _running,
     }
 
@@ -115,7 +140,7 @@ def _run_script(name):
     script = os.path.join(SCRIPTS, f"{name}.ps1")
     p = subprocess.run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
                         f"try {{ & '{script}'; exit 0 }} catch {{ [Console]::Error.WriteLine($_.Exception.Message); exit 1 }}"],
-                       capture_output=True, text=True, errors="replace", timeout=300)
+                       capture_output=True, text=True, errors="replace", timeout=ACTION_TIMEOUT)
     out = [line.rstrip() for line in p.stdout.splitlines() if line.strip()]
     if p.returncode == 0:
         return True, out
@@ -166,7 +191,7 @@ class Handler(BaseHTTPRequestHandler):
             _running = action
             ok, lines = _run_script(f"ai-{action}")
         except subprocess.TimeoutExpired:
-            ok, lines = False, [f"ai-{action} did not finish within 300 s"]
+            ok, lines = False, [f"ai-{action} did not finish within {ACTION_TIMEOUT} s"]
         finally:
             _running = None
             _action_lock.release()

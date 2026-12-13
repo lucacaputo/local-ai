@@ -52,22 +52,25 @@ subscription login and switch to API billing.
 ## Starting and stopping the stack from the Mac
 
 `scripts/mac/ai-remote.sh status`, `up` or `down` asks the control service on the PC to report on, start or
-stop the stack (TASK-025 to TASK-027). The service is published under `/control` on the router's address and
+stop the stack and the owner's agent sandbox (TASK-025 to TASK-027, TASK-059). `up` starts Docker Desktop on the PC
+if it is not running, which can add up to 2 minutes. The service is published under `/control` on the router's address and
 lets in the same Tailscale logins as the router, with no key. The PC needs to be on (not asleep) with the user
 logged in; a locked screen is fine. The control service must also be installed once at the PC with
 `scripts\install-control.ps1`, which starts it at every logon. It never starts the stack by itself.
 
 ```
 $ scripts/mac/ai-remote.sh up
-Starting the stack on the PC (about 15 s)...
-Stack healthy in 13.6 s: llama-swap http://127.0.0.1:8080, router http://127.0.0.1:4000, tailnet http://caps.tail0144cb.ts.net:4000. The model loads on the first request.
+Starting the stack and the agent on the PC (about 30 s; a few minutes if Docker Desktop has to start)...
+Stack healthy in 13.9 s: llama-swap http://127.0.0.1:8080, router http://127.0.0.1:4000, tailnet http://caps.tail0144cb.ts.net:4000. The model loads on the first request.
+Sandbox openclaw-owner is up: https://caps.tail0144cb.ts.net:8443 (token: scripts\sandbox.ps1 token -User owner).
 Start OpenCode (local models) with: /Users/<you>/local-ai/scripts/mac/opencode-local.sh
 Start Claude Code (Claude models) with: /Users/<you>/local-ai/scripts/mac/claude-local.sh
 $ scripts/mac/ai-remote.sh status
 Stack up: no model loaded yet (the first request loads one). VRAM: 1247 of 32607 MiB used.
+Agent ready: https://caps.tail0144cb.ts.net:8443
 $ scripts/mac/ai-remote.sh down
-Stopping the stack on the PC...
-Stopped: tailnet publishing, router (pid 13456), llama-swap (pid 24428).
+Stopping the agent and the stack on the PC...
+Stopped: agent sandbox (openclaw-owner), tailnet publishing, router (pid 13456), llama-swap (pid 24428).
 VRAM used: 1251 MiB -> 1241 MiB in 1 s (idle before ai-up: 1241 MiB).
 ```
 
@@ -76,6 +79,9 @@ The loopback addresses in these lines are the PC's own. From the Mac only the `t
 | Message | Meaning |
 |---|---|
 | `Stack is already running (...). Nothing started.` | `up` while the stack was already up; nothing changed |
+| `Sandbox openclaw-owner is already up: ...` | `up` while the agent was already up; it is left as it is, so an open chat goes on |
+| `Agent sandbox not started: ...` | The stack is up, but the agent is not, for the reason given (Docker Desktop missing or slow to start, images not built: `scripts\sandbox.ps1 build` at the PC). The coding clients work |
+| `Agent off: Docker Desktop is not running on the PC` | From `status`; `up` starts it |
 | `The PC did not start the stack: Not starting: game process running: ...` | The game guard: a game is running, or too little GPU memory is free. Close the game at the PC, then try again. `-Force` exists only at the PC |
 | `busy: up is running` | Another `up` or `down` is still running; `status` shows which |
 | `not authorised: ...` | This Mac's Tailscale login is not on the PC's allowlist (another account, or an `allowed-logins.txt` that does not list it). If the message adds `the PC has no allowed logins yet`, Tailscale is not signed in on the PC |

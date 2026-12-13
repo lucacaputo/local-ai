@@ -20,6 +20,8 @@
 #
 #   scripts\sandbox.ps1 build                  build the images (local-ai/sandbox, -gate, google-relay, workspace-mcp, searxng)
 #   scripts\sandbox.ps1 start  [-User owner]   (re)create and start the containers; the home volume is kept
+#   scripts\sandbox.ps1 ensure [-User owner]   start them unless the gateway already answers (ai-up.ps1, TASK-059): an
+#                                              open chat is not cut
 #   scripts\sandbox.ps1 stop   [-User owner]   stop them and take the sandbox and approval page off the tailnet
 #   scripts\sandbox.ps1 reset  [-User owner]   remove them and delete the volumes: logins, files and history are gone
 #                                              (the Google sign-in stays in Credential Manager)
@@ -29,7 +31,7 @@
 #
 # Needs Docker Desktop running; the router (scripts\ai-up.ps1) when the agent works.
 param(
-  [Parameter(Mandatory, Position = 0)][ValidateSet('build', 'start', 'stop', 'reset', 'status', 'token', 'revoke')][string]$Action,
+  [Parameter(Mandatory, Position = 0)][ValidateSet('build', 'start', 'ensure', 'stop', 'reset', 'status', 'token', 'revoke')][string]$Action,
   [ValidatePattern('^[a-z][a-z0-9-]{0,30}$')][string]$User = 'owner',
   [int]$Port = 18789,            # host loopback port of this user's gateway
   [int]$TailnetPort = 8443,      # HTTPS port on the tailnet
@@ -97,6 +99,10 @@ function Publish-Tailnet([int]$HttpsPort, [int]$LocalPort) {
 function Unpublish-Tailnet {
   if (Test-Tailnet) { foreach ($p in $TailnetPort, $ApprovalsTailnetPort) { Invoke-Quiet $ts @('serve', "--https=$p", 'off') | Out-Null } }
 }
+function Get-Origin {
+  # Invoke-Quiet returns one string: split it, or ^ would only match its first line
+  (Invoke-Quiet 'docker' @('inspect', '-f', '{{range .Config.Env}}{{println .}}{{end}}', $name)) -split "`n" | Select-String '^OPENCLAW_PUBLIC_ORIGIN=(.*)' | ForEach-Object { $_.Matches[0].Groups[1].Value.Trim() }
+}
 function Remove-Container {
   foreach ($c in $name, $searx, $gws, $relay, $gate) { if ((Get-State $c) -match '^(running|exited|created|paused)$') { Invoke-Docker @('rm', '-f', $c) | Out-Null } }
   Unpublish-Tailnet
@@ -157,6 +163,14 @@ function Start-Google($SignIn, [string]$ApprovalsOrigin) {
 
 if (-not (Get-Command docker -ErrorAction SilentlyContinue)) { throw 'Docker Desktop is not installed (README, Requirements).' }
 if ((Invoke-Quiet 'docker' @('info', '--format', '{{.OSType}}')) -notmatch 'linux') { throw 'Docker Desktop is not running (or not in Linux containers mode).' }
+
+if ($Action -eq 'ensure') {
+  if ((Get-State) -eq 'running' -and (Test-Http "http://127.0.0.1:$Port/readyz")) {
+    "Sandbox $name is already up: $(Get-Origin) (token: scripts\sandbox.ps1 token -User $User)."
+    return
+  }
+  $Action = 'start'
+}
 
 switch ($Action) {
   'build' {
@@ -241,8 +255,7 @@ switch ($Action) {
   'status' {
     $state = Get-State
     if (-not $state -or $state -match 'Error') { "$name does not exist." } else {
-      # Invoke-Quiet returns one string: split it, or ^ would only match its first line
-      $origin = (Invoke-Quiet 'docker' @('inspect', '-f', '{{range .Config.Env}}{{println .}}{{end}}', $name)) -split "`n" | Select-String '^OPENCLAW_PUBLIC_ORIGIN=(.*)' | ForEach-Object { $_.Matches[0].Groups[1].Value.Trim() }
+      $origin = Get-Origin
       "$name`: $state, $origin, volume $volume, image $((Invoke-Quiet 'docker' @('inspect', '-f', '{{.Image}}', $name)).Substring(7, 12)); gate $gate`: $(Get-State $gate); search $searx`: $(if (($q = Get-State $searx) -match '^[a-z]+$') { $q } else { 'not created' })"
       $r = Get-State $relay; $g = Get-State $gws
       if ($r -match '^[a-z]+$' -or $g -match '^[a-z]+$') { "Google: relay $relay`: $r, approvals http://127.0.0.1:$ApprovalsPort; workspace-mcp $gws`: $g" }

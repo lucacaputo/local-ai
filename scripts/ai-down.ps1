@@ -1,6 +1,8 @@
-# Stops the local AI stack and frees the GPU: unpublishes the router's tailnet route, stops the router,
-# llama-swap and llama-server, then waits for VRAM to drop back to idle. Safe to run when nothing runs.
-param([int]$WaitSec = 30)
+# Stops the local AI stack and frees the GPU: stops the owner's agent sandbox (its volumes are kept; TASK-059),
+# unpublishes the router's tailnet route, stops the router, llama-swap and llama-server, then waits for VRAM to drop
+# back to idle. Safe to run when nothing runs.
+#   scripts\ai-down.ps1 [-NoSandbox]   -NoSandbox: leave the agent sandbox running
+param([int]$WaitSec = 30, [switch]$NoSandbox)
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\lib\stack.ps1"
 $clock = [Diagnostics.Stopwatch]::StartNew()
@@ -13,6 +15,13 @@ if (Test-Path $stateFile) {
   try { $baseline = [int](Get-Content $stateFile -Raw | ConvertFrom-Json).vramBaselineMiB } catch { Write-Warning "Ignoring unreadable $stateFile." }
 }
 $stopped = @()
+
+# the agent first, so it is not left talking to a router that is gone; nothing to do while Docker is not running
+if (-not $NoSandbox -and (Test-DockerEngine)) {
+  try {
+    if ((& "$PSScriptRoot\sandbox.ps1" stop -User owner) -match '^Stopped') { $stopped += 'agent sandbox (openclaw-owner)' }
+  } catch { Write-Warning "Agent sandbox not stopped: $($_.Exception.Message)" }
+}
 
 # tailnet publishing first, so nothing forwards to a dying router. Only the router's "/" route is removed; other
 # routes on port 4000 (the control service) stay. A TCP forward is how ai-up published it before TASK-023.

@@ -47,6 +47,20 @@ function Find-GameProcesses([string]$Pattern = $script:DefaultGamePathPattern) {
     Select-Object -ExpandProperty ProcessName -Unique
 }
 
+# Docker Desktop (the agent sandboxes, TASK-059): is its Linux engine answering, and start it if it is installed but not
+# running. Start-DockerEngine returns $null once the engine answers, else the reason it does not.
+function Test-DockerEngine {
+  (Get-Command docker -ErrorAction SilentlyContinue) -and ((Invoke-Quiet 'docker' @('info', '--format', '{{.OSType}}')) -match '^linux')
+}
+function Start-DockerEngine([int]$WaitSec = 120) {
+  if (Test-DockerEngine) { return $null }
+  $exe = Join-Path $env:ProgramFiles 'Docker\Docker\Docker Desktop.exe'
+  if (-not (Test-Path $exe)) { return 'Docker Desktop is not installed' }
+  if (-not (Get-Process 'Docker Desktop' -ErrorAction SilentlyContinue)) { Start-Process $exe | Out-Null }
+  for ($i = 0; $i -lt $WaitSec; $i += 3) { Start-Sleep 3; if (Test-DockerEngine) { return $null } }
+  "Docker Desktop did not start within $WaitSec s"
+}
+
 function Get-StateFile([string]$Root) { Join-Path $Root 'run\stack.json' }
 
 # This PC's MagicDNS name (caps.<tailnet>.ts.net); HTTP-mode serve only answers on the name, not the IP (TASK-022).

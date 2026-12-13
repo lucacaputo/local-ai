@@ -1,15 +1,19 @@
 # Starts the local AI stack: llama-swap (model loads on first use) and the LiteLLM router, both on
-# loopback, secrets injected from Credential Manager, then publishes the router on the tailnet.
+# loopback, secrets injected from Credential Manager, then publishes the router on the tailnet. Then the owner's agent
+# sandbox (TASK-059): Docker Desktop is started if it is not running, and the sandbox if its gateway does not answer
+# (one that does is left alone). The agent failing does not undo the stack: one line says why it is not available.
 # Nothing is started at boot; run scripts\ai-down.ps1 to stop everything and free the GPU.
 #
-#   scripts\ai-up.ps1 [-Warm] [-NoTailnet] [-Force]
+#   scripts\ai-up.ps1 [-Warm] [-NoTailnet] [-Force] [-NoSandbox]
 #     -Warm       load the model now instead of on the first request
 #     -NoTailnet  do not publish port 4000 on the tailnet
 #     -Force      start even if a game or other GPU work seems to be running
+#     -NoSandbox  the model stack only, not the agent sandbox
 param(
   [switch]$Warm,
   [switch]$NoTailnet,
   [switch]$Force,
+  [switch]$NoSandbox,
   [int]$MinFreeVramMiB = 22000,                 # less than this: a game or other GPU work is running, refuse (decision-007)
   [int]$ModelMinFreeVramMiB = 30200,            # local-coder (Qwen4 at 320K with MTP, vision and 2 slots) holds 29.1 GB (TASK-050): warn below this
   [string]$GamePathPattern                      # override of the game-detection pattern (for tests)
@@ -32,11 +36,21 @@ if (-not (Get-LocalAiSecret)) { throw 'No router key yet. Run scripts\init-secre
 $key = Get-LocalAiRouterKey
 $auth = @{ 'x-litellm-api-key' = "Bearer $key" }
 
+# the owner's agent sandbox, after the stack; its output lines go through, a failure becomes one line
+function Start-Agent {
+  if ($NoSandbox) { return }
+  $why = Start-DockerEngine
+  if ($why) { "Agent sandbox not started: $why. The coding clients work without it."; return }
+  try { & "$PSScriptRoot\sandbox.ps1" ensure -User owner }
+  catch { "Agent sandbox not started: $($_.Exception.Message.TrimEnd('.')). The coding clients work without it." }
+}
+
 # 2. already up? (no duplicates)
 $swapUp = Test-Http "$swapUrl/health"
 $routerUp = Test-Http "$routerUrl/health/liveliness"
 if ($swapUp -and $routerUp) {
   "Stack is already running (llama-swap $swapUrl, router $routerUrl). Nothing started."
+  Start-Agent
   return
 }
 # llama-swap gives each model its own llama-server port from startPort; with one model (local-coder) that is 10001
@@ -72,7 +86,7 @@ try {
   if (-not (Test-Http "$routerUrl/v1/models" $auth 10)) { throw 'Router is up but rejects the stored key on /v1/models.' }
 } catch {
   Write-Warning "Start failed: $($_.Exception.Message) - cleaning up."
-  & "$PSScriptRoot\ai-down.ps1" | Out-Null
+  & "$PSScriptRoot\ai-down.ps1" -NoSandbox | Out-Null   # a sandbox that was already running is not ours to stop
   throw
 }
 
@@ -98,4 +112,5 @@ if ($Warm) {
 
 @{ startedAt = (Get-Date).ToString('o'); vramBaselineMiB = $baseline; llamaSwapPid = (Get-Listener 8080).Pid } | ConvertTo-Json | Set-Content (Get-StateFile $root)
 "Stack healthy in $([math]::Round($clock.Elapsed.TotalSeconds, 1)) s: llama-swap $swapUrl, router $routerUrl$(if ($tailnet) { ", $tailnet" }). The model loads on the first request$(if ($Warm) { ' (already loaded)' })."
+Start-Agent
 "Use: scripts\opencode-local.ps1 (local models), scripts\claude-local.ps1 (Claude models)   Stop: scripts\ai-down.ps1"
