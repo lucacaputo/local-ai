@@ -4,7 +4,9 @@ title: claude-local.sh offers to start the stack when it is down
 status: To Do
 assignee: []
 created_date: '2026-10-19 14:32'
+updated_date: '2026-12-13 21:41'
 labels: []
+milestone: m-10
 dependencies:
   - TASK-027
 references:
