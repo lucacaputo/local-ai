@@ -138,6 +138,8 @@ $sandboxFrom = Select-String -Path (Join-Path $PSScriptRoot '..\sandbox\Dockerfi
 if ($sandboxFrom -ne $v.Sandbox.OpenClaw) { $problems.Add("sandbox\Dockerfile is labelled OpenClaw $sandboxFrom but versions.psd1 pins $($v.Sandbox.OpenClaw).") }
 $gwsFrom = Select-String -Path (Join-Path $PSScriptRoot '..\sandbox\google\workspace-mcp\Dockerfile') -Pattern '^LABEL local-ai.workspace-mcp="(.+)"' | ForEach-Object { $_.Matches[0].Groups[1].Value }
 if ($gwsFrom -ne $v.Sandbox.WorkspaceMcpVersion) { $problems.Add("sandbox\google\workspace-mcp\Dockerfile is labelled workspace-mcp $gwsFrom but versions.psd1 pins $($v.Sandbox.WorkspaceMcpVersion).") }
+$searxFrom = Select-String -Path (Join-Path $PSScriptRoot '..\sandbox\searxng\Dockerfile') -Pattern '^LABEL local-ai.searxng="(.+)"' | ForEach-Object { $_.Matches[0].Groups[1].Value }
+if ($searxFrom -ne $v.Sandbox.SearxngVersion) { $problems.Add("sandbox\searxng\Dockerfile is labelled SearXNG $searxFrom but versions.psd1 pins $($v.Sandbox.SearxngVersion).") }
 
 # control service (TASK-026): reported only; it is optional, so it is never installed or counted as missing here
 $ctlLine = if (Get-ScheduledTask -TaskName 'local-ai-control' -ErrorAction SilentlyContinue) { 'installed (starts at logon)' } else { 'not installed (optional: scripts\install-control.ps1)' }
@@ -250,14 +252,16 @@ foreach ($m in $v.Models) {
 
 # agent sandbox image (TASK-041): built locally from the repo, only when Docker Desktop is running
 if ($dockerUp) {
-  Step "sandbox images $($v.Sandbox.Image) (OpenClaw $($v.Sandbox.OpenClaw)), $($v.Sandbox.Gate), $($v.Sandbox.GoogleRelay), $($v.Sandbox.WorkspaceMcp) ($($v.Sandbox.WorkspaceMcpVersion))" {
+  Step "sandbox images $($v.Sandbox.Image) (OpenClaw $($v.Sandbox.OpenClaw)), $($v.Sandbox.Gate), $($v.Sandbox.GoogleRelay), $($v.Sandbox.WorkspaceMcp) ($($v.Sandbox.WorkspaceMcpVersion)), $($v.Sandbox.Searxng) ($($v.Sandbox.SearxngVersion))" {
     # labels as JSON: PowerShell 5.1 drops the inner quotes of an {{index ... "name"}} template
     $labels = try { (Invoke-Native 'docker' @('image', 'inspect', '-f', '{{json .Config.Labels}}', $v.Sandbox.Image)).Output | ConvertFrom-Json } catch { $null }
     $gateId = (Invoke-Native 'docker' @('image', 'inspect', '-f', '{{.Id}}', $v.Sandbox.Gate)).Output
     $relayId = (Invoke-Native 'docker' @('image', 'inspect', '-f', '{{.Id}}', $v.Sandbox.GoogleRelay)).Output
     $gwsLabels = try { (Invoke-Native 'docker' @('image', 'inspect', '-f', '{{json .Config.Labels}}', $v.Sandbox.WorkspaceMcp)).Output | ConvertFrom-Json } catch { $null }
+    $searxLabels = try { (Invoke-Native 'docker' @('image', 'inspect', '-f', '{{json .Config.Labels}}', $v.Sandbox.Searxng)).Output | ConvertFrom-Json } catch { $null }
     $labels -and $labels.'local-ai.openclaw' -eq $v.Sandbox.OpenClaw -and "$gateId".StartsWith('sha256:') -and "$relayId".StartsWith('sha256:') -and
-      $gwsLabels -and $gwsLabels.'local-ai.workspace-mcp' -eq $v.Sandbox.WorkspaceMcpVersion
+      $gwsLabels -and $gwsLabels.'local-ai.workspace-mcp' -eq $v.Sandbox.WorkspaceMcpVersion -and
+      $searxLabels -and $searxLabels.'local-ai.searxng' -eq $v.Sandbox.SearxngVersion
   } {
     $r = Invoke-Native 'powershell.exe' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'sandbox.ps1'), 'build')
     if ($r.Code -ne 0) { throw "sandbox image build failed: $($r.Output)" }

@@ -1,0 +1,33 @@
+# SearXNG for one user's sandbox (TASK-058): SearXNG's defaults plus these. The secret comes from SEARXNG_SECRET,
+# set by scripts\sandbox.ps1 start (new on every start; SearXNG refuses to start with the default one).
+use_default_settings:
+  engines:
+    # radio browser does its own DNS lookup at start, which fails on the sandbox network (no DNS for public names);
+    # ahmia and torch search Tor, which is out of reach
+    remove: ['radio browser', 'ahmia', 'torch']
+general:
+  instance_name: local-ai search
+  enable_metrics: false
+search:
+  # json for OpenClaw's web_search; html to look at results by hand
+  formats: [html, json]
+server:
+  # the only client is the user's own sandbox, through the gate; the limiter would need Valkey
+  limiter: false
+  image_proxy: false
+  public_instance: false
+outgoing:
+  # every engine request through the user's gate: public addresses on 80/443 only, logged per host
+  proxies:
+    all://:
+      - http://gate:3128
+# Engines on top of SearXNG's defaults (duckduckgo, google cse), from the TASK-058 check through the gate: the ones
+# that kept answering from a home IP. Off: google and gmx (blocked after one query), brave, privacywall, qwant, yep
+# (blocked at once), mojeek and startpage (inactive upstream: proof-of-work captchas).
+engines:
+  - name: bing
+    disabled: false
+  - name: yahoo
+    disabled: false
+  - name: mwmbl
+    disabled: false

@@ -24,9 +24,18 @@ RUN mv /home/node/.cache/ms-playwright /opt/ms-playwright && chown -R root:root 
 # Google); local-ai-guard is the browser guard plugin (TASK-044, sandbox/guard).
 COPY config/openclaw.json5 config/openclaw.google.json5 /etc/openclaw/
 COPY sandbox/guard/openclaw.plugin.json sandbox/guard/package.json sandbox/guard/guard.ts sandbox/guard/guard-rules.ts /etc/openclaw/plugins/local-ai-guard/
-RUN chown -R root:root /etc/openclaw \
+# web_search through the user's SearXNG (TASK-058): OpenClaw's own SearXNG plugin, the same version as OpenClaw, from
+# npm by URL and checked by sha256 (the tarball npm lists with integrity sha512-i7jMrl2H...LHx0bA==). No dependencies.
+ADD --checksum=sha256:5fdbeaa4d278627561612c1235112de17bc6a0dfb0d704db1bfa0c4aa3d888f9 \
+    https://registry.npmjs.org/@openclaw/searxng-plugin/-/searxng-plugin-2026.9.36.tgz /tmp/searxng-plugin.tgz
+RUN mkdir -p /etc/openclaw/plugins/searxng \
+ && tar xzf /tmp/searxng-plugin.tgz -C /etc/openclaw/plugins/searxng --strip-components=1 --no-same-owner \
+ && rm /tmp/searxng-plugin.tgz \
+ && chown -R root:root /etc/openclaw \
  && chmod 0444 /etc/openclaw/*.json5 /etc/openclaw/plugins/local-ai-guard/* \
  && chmod 0555 /etc/openclaw /etc/openclaw/plugins /etc/openclaw/plugins/local-ai-guard \
+ && find /etc/openclaw/plugins/searxng -type d -exec chmod 0555 {} + \
+ && find /etc/openclaw/plugins/searxng -type f -exec chmod 0444 {} + \
  && mkdir -p /home/node/work && chown node:node /home/node/work
 
 ENV PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright \

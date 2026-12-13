@@ -73,9 +73,9 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/ai-down.ps1
 Each user's agent is OpenClaw in its own Linux container (decision-010, decision-011), built from `sandbox/Dockerfile`: OpenClaw's official image with Chromium, plus Python with openpyxl, python-docx and pypdf from a hash-locked `sandbox/requirements.txt`. One user, the owner, for now.
 
 ```powershell
-scripts\sandbox.ps1 build            # build the sandbox, gate, Google relay and workspace-mcp images (install.ps1 does this when Docker Desktop runs)
+scripts\sandbox.ps1 build            # build the sandbox, gate, SearXNG, Google relay and workspace-mcp images (install.ps1 does this when Docker Desktop runs)
 scripts\google-connect.ps1           # once, optional: connect the owner's Google account (docs/google-app.md)
-scripts\sandbox.ps1 start            # (re)create and start openclaw-owner, its gate and, once Google is connected, its Google containers
+scripts\sandbox.ps1 start            # (re)create and start openclaw-owner, its gate, its SearXNG and, once Google is connected, its Google containers
                                      # the volume keeps logins, files and history
 scripts\sandbox.ps1 token            # copy the Control UI token to the clipboard (cleared after 60 s)
 scripts\sandbox.ps1 stop             # stop them; reset deletes the volumes as well (the Google sign-in is kept)
@@ -83,8 +83,8 @@ scripts\sandbox.ps1 revoke           # the router stops taking the sandbox's key
 scripts\test-sandbox.ps1 [-Revoke]   # check what the sandbox reaches and what it must not (TASK-042)
 ```
 
-- **Policy is in the image.** `config/openclaw.json5` is baked read-only, so the agent, which runs as the same user, cannot widen its own tools. It allows only the tools the bake-off needs (files, shell, web fetch, browser, images, asking the user; PDFs are read with pypdf in the shell), only the browser plugin and its own skill, and no update checks, telemetry, model catalog downloads or memory plugin (which would wake the model on a schedule). OpenClaw's own sandbox is off: the container is the sandbox.
-- **Network (decision-015).** The sandbox is on an internal Docker network of its own (`openclaw-owner-net`) with no route out. Its gate (`openclaw-owner-gate`, `sandbox/gate`) is the only other container there, and the only way in or out:
+- **Policy is in the image.** `config/openclaw.json5` is baked read-only, so the agent, which runs as the same user, cannot widen its own tools. It allows only the tools the bake-off needs (files, shell, web search, web fetch, browser, images, asking the user; PDFs are read with pypdf in the shell), only the browser and SearXNG plugins and its own skill, and no update checks, telemetry, model catalog downloads or memory plugin (which would wake the model on a schedule). OpenClaw's own sandbox is off: the container is the sandbox.
+- **Network (decision-015).** The sandbox is on an internal Docker network of its own (`openclaw-owner-net`) with no route out. Its gate (`openclaw-owner-gate`, `sandbox/gate`) is the only way in or out. The other containers there are the user's own SearXNG and, with Google, workspace-mcp; they have no route out either. The gate offers:
   - **Web proxy.** Ports 80 and 443, public addresses only, checked after the gate's own name lookup. Home, LAN, tailnet and PC addresses are refused.
   - **Router.** Passed on `gate:4000`, `/v1/` paths only, with identity headers removed.
   - **Control UI.** The gate forwards its port.
@@ -101,6 +101,11 @@ scripts\test-sandbox.ps1 [-Revoke]   # check what the sandbox reaches and what i
   - **The relay** (`openclaw-owner-google`, `sandbox/google/relay`): the only holder of the Google token. It puts the token on each call, and holds sending, deleting, sharing and mail settings until the user approves them on its page: `http://127.0.0.1:18790` on the PC, `https://<pc>.<tailnet>.ts.net:8445` on the tailnet (the tailnet policy must grant `tcp:8445`).
 
   The sandbox then runs `config/openclaw.google.json5` (the base config plus the Google server); without Google it runs `config/openclaw.json5` and has no Google tools.
+- **Search (TASK-058).** The agent's `web_search` tool asks the user's own SearXNG (`openclaw-owner-searxng`, `sandbox/searxng`), so it no longer opens search engines in the browser, where they answered with captchas. The official `@openclaw/searxng-plugin` is baked read-only into the image.
+  - **Way in.** The sandbox reaches `searxng:8080` through the gate (`GATE_SERVICES`); other ports are refused. As with workspace-mcp, the sandbox can also reach it directly on the shared network (Docker's own name lookup), which the owner accepted.
+  - **Way out.** SearXNG sends every engine request through the gate's proxy, so it reaches public addresses on 80 and 443 only, and the gate logs each host.
+  - **Container.** Read-only, non-root, no published port, 512 MB; a new random secret on each start, nothing kept. `stop`, `reset` and `status` cover it.
+  - **Engines.** SearXNG's defaults plus Bing, Yahoo and Mwmbl. Many engines block a home address after a few queries (Brave, Qwant, Google after one); SearXNG skips a blocked engine for a while and uses the rest. Yandex, Mojeek and Startpage stay off. Wikipedia, Wikidata and OpenStreetMap need a contact address in their User-Agent and stay off unless `D:\local-ai\searxng-contact.txt` holds one (an e-mail or URL, read on `start`).
 - **Guard.** `local-ai-guard` (`sandbox/guard`), baked into the image, asks the user before browser actions that submit, buy, post, delete or sign in (decision-017). It also asks before shell commands that upload files or open public tunnels (curl/wget uploads, scp, file hosts, cloudflared, ngrok, ssh -R), and adds a fixed rule to every run: never send the user's files to a service the user did not name (TASK-056). These are soft checks inside the sandbox, which a determined agent can get around.
 - **Upload log.** The gate logs the bytes each web connection sent and received, by host (`docker logs openclaw-owner-gate`, lines with `"reason":"closed"`), so an upload can be spotted afterwards. It does not limit them: ordinary browsing sends up to 1.6 MB to one site in 10 minutes, more than most files a user would mind losing (TASK-056).
 - **Startup.** The image's own entrypoint runs `openclaw doctor --fix`, which needs a writable config; the sandbox starts the gateway directly. After changing the OpenClaw version, run doctor once with the config writable.
@@ -122,6 +127,7 @@ scripts\test-sandbox.ps1 [-Revoke]   # check what the sandbox reaches and what i
 | Model server config | `config/llama-swap.yaml` |
 | Router config | `config/litellm.yaml`, `config/custom_auth.py` |
 | Claude Code settings | `config/claude-settings.json` |
+| Sandbox search | `sandbox/searxng/settings.yml` (baked into the SearXNG image); optional `D:\local-ai\searxng-contact.txt`, the contact for Wikipedia and the other engines that ask for one |
 | OpenCode settings | `config/opencode.json`; OpenCode's own sessions and logs in `~/.local/share/opencode` |
 
 ## Pinned versions
@@ -142,6 +148,7 @@ The source of truth is `scripts/versions.psd1`. These passed the acceptance runs
 | Node.js | 22.19.0 (for OpenCode, not installed by the scripts) |
 | Docker Desktop | 4.98.0 (agent sandboxes, not installed by the scripts) |
 | OpenClaw | 2026.9.36, extended-stable (official image `-browser` with Chromium 1243, pinned by digest in `sandbox/Dockerfile`) |
+| SearXNG | 2026.12.12-24d2ed53d (official image pinned by digest in `sandbox/searxng/Dockerfile`), with `@openclaw/searxng-plugin` 2026.9.36 (checked by SHA-256 in `sandbox/Dockerfile`) |
 
 Changing a pin means changing the version and the hash in `versions.psd1`, rerunning `install.ps1`, and updating the folder names in `config/llama-swap.yaml` and `scripts/ai-up.ps1`, which refer to `llama.cpp-b13083` and `llama-swap-v265`.
 

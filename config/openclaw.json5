@@ -63,13 +63,14 @@
     allow: [
       "ls", "read", "write", "edit", "apply_patch",
       "exec", "process",
-      "web_fetch", "browser", "view_image",   // PDFs: pypdf in the shell (the pdf tool needs a model that reads PDFs natively)
+      "web_search", "web_fetch", "browser", "view_image",   // PDFs: pypdf in the shell (the pdf tool needs a model that reads PDFs natively)
       "ask_user", "session_status",
       "google__*",   // workspace-mcp's tools, for a user who has connected Google (openclaw.google.json5)
     ],
     exec: { host: "gateway", security: "full", ask: "off" },   // runs inside the container
     // the gate resolves names and refuses private addresses; the container has no DNS of its own for the web
-    web: { fetch: { useTrustedEnvProxy: true } },
+    // search: the user's own SearXNG (TASK-058), searxng:8080 through the gate (plugins.entries.searxng below)
+    web: { fetch: { useTrustedEnvProxy: true }, search: { provider: "searxng" } },
     toolSearch: false,   // offer the allowed tools directly instead of behind search/describe/call
   },
 
@@ -94,12 +95,18 @@
   // bundle-mcp: the MCP client (openclaw.google.json5 adds the Google server). local-ai-guard (sandbox/guard, TASK-044):
   // asks the user before browser actions that submit, buy, post, delete or sign in, and (TASK-056) before shell
   // uploads and public tunnels, and adds a rule against sending the user's files to unnamed services to the prompt.
+  // searxng: OpenClaw's own SearXNG provider for web_search (TASK-058), baked into the image at the OpenClaw version.
   plugins: {
-    allow: ["browser", "bundle-mcp", "local-ai-guard"],
-    load: { paths: ["/etc/openclaw/plugins/local-ai-guard"] },
+    allow: ["browser", "bundle-mcp", "local-ai-guard", "searxng"],
+    load: { paths: ["/etc/openclaw/plugins/local-ai-guard", "/etc/openclaw/plugins/searxng"] },
     // allowConversationAccess: OpenClaw lets a non-bundled plugin's before_prompt_build hook run only with it; the guard
     // reads nothing from the conversation, it only appends its fixed rule (TASK-056)
-    entries: { "local-ai-guard": { enabled: true, hooks: { allowConversationAccess: true } } },
+    // searxng: the user's SearXNG container ("searxng" on the sandbox network). http is accepted because the name
+    // resolves to the gate's placeholder 198.18.0.1, which OpenClaw counts as private; the request goes to the gate.
+    entries: {
+      "local-ai-guard": { enabled: true, hooks: { allowConversationAccess: true } },
+      searxng: { enabled: true, config: { webSearch: { baseUrl: "http://searxng:8080" } } },
+    },
     slots: { memory: "none" },
   },
   skills: { allowBundled: ["browser-automation"], workshop: { autonomous: { mode: "off" } } },

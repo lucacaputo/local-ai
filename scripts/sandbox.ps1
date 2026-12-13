@@ -13,7 +13,12 @@
 #   gws    openclaw-<user>-gws: workspace-mcp, the agent's Google tools, on the sandbox network only, with a placeholder
 #          sign-in; its Google calls go to the relay, which ends their TLS with a per-user CA only this container trusts.
 #
-#   scripts\sandbox.ps1 build                  build the images (local-ai/sandbox, -gate, google-relay, workspace-mcp)
+# Search (TASK-058), for every user: openclaw-<user>-searxng, SearXNG on the sandbox network only, as "searxng" (:8080,
+# OpenClaw's web_search); its engine requests go out through the gate. Read-only, nothing kept between starts.
+# Wikipedia, Wikidata and OpenStreetMap need a contact for their User-Agent policy: the first line of
+# <root>\searxng-contact.txt (an email or a URL), outside the repo; without it SearXNG leaves those three engines off.
+#
+#   scripts\sandbox.ps1 build                  build the images (local-ai/sandbox, -gate, google-relay, workspace-mcp, searxng)
 #   scripts\sandbox.ps1 start  [-User owner]   (re)create and start the containers; the home volume is kept
 #   scripts\sandbox.ps1 stop   [-User owner]   stop them and take the sandbox and approval page off the tailnet
 #   scripts\sandbox.ps1 reset  [-User owner]   remove them and delete the volumes: logins, files and history are gone
@@ -43,10 +48,12 @@ $image = 'local-ai/sandbox'
 $gateImage = 'local-ai/sandbox-gate'
 $relayImage = 'local-ai/google-relay'
 $gwsImage = 'local-ai/workspace-mcp'
+$searxImage = 'local-ai/searxng'
 $name = "openclaw-$User"
 $gate = "openclaw-$User-gate"
 $relay = "openclaw-$User-google"
 $gws = "openclaw-$User-gws"
+$searx = "openclaw-$User-searxng"
 $network = "openclaw-$User-net"
 $volume = "openclaw-$User-home"
 $relayVol = "openclaw-$User-google"
@@ -91,7 +98,7 @@ function Unpublish-Tailnet {
   if (Test-Tailnet) { foreach ($p in $TailnetPort, $ApprovalsTailnetPort) { Invoke-Quiet $ts @('serve', "--https=$p", 'off') | Out-Null } }
 }
 function Remove-Container {
-  foreach ($c in $name, $gws, $relay, $gate) { if ((Get-State $c) -match '^(running|exited|created|paused)$') { Invoke-Docker @('rm', '-f', $c) | Out-Null } }
+  foreach ($c in $name, $searx, $gws, $relay, $gate) { if ((Get-State $c) -match '^(running|exited|created|paused)$') { Invoke-Docker @('rm', '-f', $c) | Out-Null } }
   Unpublish-Tailnet
 }
 function Remove-Volume([string]$Vol) {
@@ -158,11 +165,12 @@ switch ($Action) {
     Invoke-Docker @('build', '-q', '-t', $gateImage, (Join-Path $repo 'sandbox\gate')) | Out-Null
     Invoke-Docker @('build', '-q', '-t', $relayImage, (Join-Path $repo 'sandbox\google\relay')) | Out-Null
     Invoke-Docker @('build', '-q', '-t', $gwsImage, (Join-Path $repo 'sandbox\google\workspace-mcp')) | Out-Null
-    "Built $image, $gateImage, $relayImage and $gwsImage in $([math]::Round($w.Elapsed.TotalSeconds)) s."
+    Invoke-Docker @('build', '-q', '-t', $searxImage, (Join-Path $repo 'sandbox\searxng')) | Out-Null
+    "Built $image, $gateImage, $relayImage, $gwsImage and $searxImage in $([math]::Round($w.Elapsed.TotalSeconds)) s."
   }
   'start' {
     $google = Get-GoogleSignIn
-    $images = @($image, $gateImage) + $(if ($google) { @($relayImage, $gwsImage) } else { @() })
+    $images = @($image, $gateImage, $searxImage) + $(if ($google) { @($relayImage, $gwsImage) } else { @() })
     foreach ($i in $images) { if (-not (Test-Image $i)) { throw "No image $i yet: scripts\sandbox.ps1 build" } }
     if (-not (Get-LocalAiSecret $tokenTarget)) { Set-LocalAiSecret (New-Secret) $tokenTarget }
     if (-not (Get-LocalAiSecret $keyTarget)) { Set-LocalAiSecret (New-Secret) $keyTarget }
@@ -175,12 +183,24 @@ switch ($Action) {
     if ($LASTEXITCODE -ne 0) {
       Invoke-Docker @('network', 'create', '--internal', '--label', "local-ai.user=$User", $network) | Out-Null
     }
-    $services = @($Services) + $(if ($google) { @('google:8080', 'gws:8000') } else { @() })
+    $services = @($Services) + @('searxng:8080') + $(if ($google) { @('google:8080', 'gws:8000') } else { @() })
     # The gate: on the default bridge (the internet, the host) and, as "gate", on the sandbox network
     Invoke-Docker (@('run', '-d', '--name', $gate, '--network', 'bridge', '-p', "127.0.0.1:${Port}:18789",
         '-e', "GATE_FORWARDS=18789=${name}:18789", '-e', "GATE_SERVICES=$($services -join ',')", '--read-only', '--memory', '128m', '--label', 'local-ai.gate=1') + $hardening + @($gateImage)) | Out-Null
     Invoke-Docker @('network', 'connect', '--alias', 'gate', $network, $gate) | Out-Null
     if ($google) { Start-Google $google $approvals }
+    # SearXNG: on the sandbox network only; the gate is its way out (sandbox\searxng\settings.yml). The image's VOLUME
+    # folders get tmpfs, so nothing is written to the image or left in anonymous volumes. A new secret on every start.
+    $env:SEARXNG_SECRET = New-Secret
+    $contactFile = Join-Path (Get-AiRoot) 'searxng-contact.txt'
+    $contact = if (Test-Path $contactFile) { (Get-Content $contactFile -TotalCount 1).Trim() } else { '' }
+    if ($contact -match '^[^@\s]+@[^@\s]+$') { $contact = "mailto:$contact" }
+    $env:SEARXNG_CONTACT_URL = $contact
+    try {
+      Invoke-Docker (@('run', '-d', '--name', $searx, '--network', $network, '--network-alias', 'searxng', '--read-only', '--memory', '512m',
+          '--tmpfs', '/tmp', '--tmpfs', '/etc/searxng:uid=977,gid=977', '--tmpfs', '/var/cache/searxng:uid=977,gid=977',
+          '-e', 'SEARXNG_SECRET', '-e', 'SEARXNG_CONTACT_URL', '--label', 'local-ai.search=searxng') + $hardening + @($searxImage)) | Out-Null
+    } finally { Remove-Item Env:SEARXNG_SECRET, Env:SEARXNG_CONTACT_URL -ErrorAction SilentlyContinue }
     # tailscale serve's traffic reaches the gateway from the gate's address on the sandbox network, and the gate is
     # the sandbox's DNS (placeholder answers only)
     $nets = Invoke-Docker @('inspect', '-f', '{{json .NetworkSettings.Networks}}', $gate) | ConvertFrom-Json
@@ -211,7 +231,7 @@ switch ($Action) {
   'stop' {
     Unpublish-Tailnet
     if ((Get-State) -eq 'running') { Invoke-Docker @('stop', $name) | Out-Null; "Stopped $name; its volume $volume is kept." } else { "$name is not running." }
-    foreach ($c in $gws, $relay, $gate) { if ((Get-State $c) -eq 'running') { Invoke-Docker @('stop', $c) | Out-Null } }
+    foreach ($c in $searx, $gws, $relay, $gate) { if ((Get-State $c) -eq 'running') { Invoke-Docker @('stop', $c) | Out-Null } }
   }
   'reset' {
     Remove-Container
@@ -223,7 +243,7 @@ switch ($Action) {
     if (-not $state -or $state -match 'Error') { "$name does not exist." } else {
       # Invoke-Quiet returns one string: split it, or ^ would only match its first line
       $origin = (Invoke-Quiet 'docker' @('inspect', '-f', '{{range .Config.Env}}{{println .}}{{end}}', $name)) -split "`n" | Select-String '^OPENCLAW_PUBLIC_ORIGIN=(.*)' | ForEach-Object { $_.Matches[0].Groups[1].Value.Trim() }
-      "$name`: $state, $origin, volume $volume, image $((Invoke-Quiet 'docker' @('inspect', '-f', '{{.Image}}', $name)).Substring(7, 12)); gate $gate`: $(Get-State $gate)"
+      "$name`: $state, $origin, volume $volume, image $((Invoke-Quiet 'docker' @('inspect', '-f', '{{.Image}}', $name)).Substring(7, 12)); gate $gate`: $(Get-State $gate); search $searx`: $(if (($q = Get-State $searx) -match '^[a-z]+$') { $q } else { 'not created' })"
       $r = Get-State $relay; $g = Get-State $gws
       if ($r -match '^[a-z]+$' -or $g -match '^[a-z]+$') { "Google: relay $relay`: $r, approvals http://127.0.0.1:$ApprovalsPort; workspace-mcp $gws`: $g" }
       elseif (Get-GoogleSignIn) { "Google: connected, containers not created (scripts\sandbox.ps1 start -User $User)." }

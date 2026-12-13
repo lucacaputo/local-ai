@@ -3,7 +3,7 @@ id: doc-004
 title: Agent stack changes and decisions
 type: other
 created_date: '2026-11-08 17:38'
-updated_date: '2026-12-10 09:03'
+updated_date: '2026-12-13 21:36'
 ---
 # Agent stack changes and decisions
 
@@ -912,3 +912,55 @@ The images the agent uploaded in TASK-053 were 35-119 KB. A cap low enough to st
 - `scripts\test-sandbox.ps1`: all checks passed; the sandbox key gets an answer from `local-coder`.
 - Agent task B6-web (English, used sandbox): passed in 18.5 s.
 - One llama-server served the clients and the sandbox.
+
+
+## Search through a self-hosted SearXNG (TASK-058, m-6)
+
+**Context.** The sandbox had no `web_search` tool, so the agent searched by opening Google or Bing in its browser. From a home address through the gate, those pages answered with captchas almost every time.
+
+**Decision.** The owner's choice (2026-12-12): each user gets a SearXNG of their own, used through OpenClaw's official SearXNG plugin. No account and no key are needed.
+- **Container.** `openclaw-<user>-searxng`, on the sandbox network only, with no published port. It runs read-only as a non-root user with 512 MB of memory. A random secret is made on each start, so nothing is kept. The image is `sandbox/searxng`: the official image pinned by digest, plus a baked `settings.yml`.
+- **Way out.** Engine traffic goes through the gate's proxy (`outgoing.proxies`), so it reaches public 80/443 only and is logged per host. `image_proxy` is off, and the limiter is off because the sandbox is the only client.
+- **Way in.** `searxng:8080` was added to the gate's `GATE_SERVICES`; other ports get 403.
+  - Docker's embedded DNS (127.0.0.11) also lets the sandbox reach SearXNG directly on the shared network, as it already could for workspace-mcp (decision-016). The owner accepted this (2026-12-12): SearXNG holds no secret worth taking, and it still has no way out except through the gate.
+- **Plugin.** `@openclaw/searxng-plugin` 2026.9.36, the version that matches OpenClaw. It is downloaded in `sandbox/Dockerfile`, checked by SHA-256, and baked read-only under `/etc/openclaw/plugins/searxng`. It has no runtime dependencies.
+  - OpenClaw accepts the `http://searxng:8080` base URL because the name resolves to the gate's placeholder 198.18.0.1, a private address.
+  - The plugin's requests go through the gate.
+  - It reads SearXNG's `results` only, not its infoboxes.
+- **Config.** `config/openclaw.json5` adds `web_search` to the allowed tools, sets SearXNG as the search provider, and allows and loads the plugin. The Google config includes it.
+
+**Engines** (measured from the owner's home address, through the gate, 2026-12-12):
+- **Answered:** Bing, Yahoo, Yandex, Google CSE and Mwmbl.
+- **Blocked:**
+  - Google and GMX, after one query;
+  - Brave, PrivacyWall, Qwant and Yep, at once.
+- **Not useful:**
+  - DuckDuckGo web gave no results.
+  - DuckDuckGo showed a captcha after about 12 queries, then recovered.
+
+SearXNG suspends a blocked engine for a while and answers from the others, so the defaults stay as they are. These choices follow:
+- **Bing, Yahoo and Mwmbl** are turned on; SearXNG ships them off.
+- **Yandex** stays off, by the owner's choice.
+- **Mojeek and Startpage** are marked inactive upstream because they use proof-of-work captchas. They stay off and are not forced on.
+- **Radio Browser, Ahmia and Torch** are removed:
+  - Radio Browser does its own DNS lookup, which the gate's placeholder DNS breaks.
+  - Ahmia and Torch need Tor.
+- **Wikipedia, Wikidata and OpenStreetMap** refuse to load without a contact address in their User-Agent.
+  - `sandbox.ps1` passes one if `<root>\searxng-contact.txt` exists.
+  - The owner tried it and then deleted the file, so these engines are off: the plugin ignores infoboxes, which is where most of their value lies.
+
+**Evidence (TASK-058):**
+- `scripts\test-sandbox.ps1` passed all checks, including the new SearXNG checks:
+  - health and a JSON search through the gate;
+  - port 8081 refused;
+  - direct reach (accepted);
+  - only on the sandbox network, with no published port;
+  - read-only, running as `searxng`;
+  - no route out around the gate;
+  - no secrets in its logs.
+- Eight everyday questions to the agent, four in Italian and four in English (prices, weather, opening hours, news, releases, tutorials): all eight used `web_search` and none opened a search engine in the browser.
+  - No tool call failed.
+  - Four also used `web_fetch` to check a source.
+  - The guard needed no extra rule about searching.
+
+**What is left open.** Engines can start blocking the home address at any time, so quality depends on which engines answer that day. The gate log (`docker logs openclaw-owner-gate`) shows which hosts SearXNG reached.

@@ -32,9 +32,12 @@
   # (extended-stable line, with Playwright's Chromium); install.ps1 checks the two agree.
   DockerDesktop = @{ Version = '4.98.0'; WingetId = 'Docker.DockerDesktop' }
   # The Google containers (decision-016, TASK-046): the relay (sandbox\google\relay) and workspace-mcp, whose version is
-  # pinned in sandbox\google\workspace-mcp\Dockerfile (label local-ai.workspace-mcp)
+  # pinned in sandbox\google\workspace-mcp\Dockerfile (label local-ai.workspace-mcp). Search (TASK-058): SearXNG, pinned
+  # by tag and digest in sandbox\searxng\Dockerfile (label local-ai.searxng), and the OpenClaw plugin that uses it
+  # (@openclaw/searxng-plugin, the same version as OpenClaw), pinned by version and integrity in sandbox\Dockerfile
   Sandbox = @{ Image = 'local-ai/sandbox'; Gate = 'local-ai/sandbox-gate'; OpenClaw = '2026.9.36'; Chromium = 'chromium-1243 (Playwright)'
-    GoogleRelay = 'local-ai/google-relay'; WorkspaceMcp = 'local-ai/workspace-mcp'; WorkspaceMcpVersion = '2.2.0' }
+    GoogleRelay = 'local-ai/google-relay'; WorkspaceMcp = 'local-ai/workspace-mcp'; WorkspaceMcpVersion = '2.2.0'
+    Searxng = 'local-ai/searxng'; SearxngVersion = '2026.12.12-24d2ed53d' }
   # One entry per model file; Name is the llama-swap / LiteLLM model that serves it (config\llama-swap.yaml).
   Models  = @(
     @{

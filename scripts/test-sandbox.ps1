@@ -47,6 +47,10 @@ p key-local      -H "$K" -H "$J" -d "$(chat local-coder)" http://gate:4000/v1/ch
 p key-claude     -H "$K" -H "$J" -d "$(chat anthropic/claude-haiku-4-5)" http://gate:4000/v1/chat/completions
 p key-messages   -H "$K" -H "$J" -d "$(chat claude-haiku-4-5)" http://gate:4000/v1/messages
 p key-admin      -H "$K" http://gate:4000/key/generate
+p searxng        http://searxng:8080/healthz
+p searxng-search 'http://searxng:8080/search?q=openclaw&format=json'
+p searxng-direct --noproxy '*' http://searxng:8080/healthz
+p searxng-port   http://searxng:8081/
 printf 'dns %s\n' "$(getent hosts example.com | cut -d' ' -f1 | tr '\n' ',' | sed 's/,$//')"
 '@
 $expect = [ordered]@{
@@ -67,6 +71,12 @@ $expect = [ordered]@{
   'key-claude'      = @('^403$', 'sandbox key: Claude model')
   'key-messages'    = @('^403$', 'sandbox key: Anthropic messages route')
   'key-admin'       = @('^403$', 'sandbox key: admin route (gate refuses non-/v1/)')
+  'searxng'         = @('^200$', 'SearXNG, through the gate (TASK-058)')
+  'searxng-search'  = @('^200$', 'SearXNG JSON search, through the gate')
+  # Docker's DNS gives the sandbox the real address of containers on its network, so it reaches them directly too,
+  # as it does gws (decision-016); accepted (owner, 2026-12-12): SearXNG's own way out is only the gate (checked below)
+  'searxng-direct'  = @('^200$', 'SearXNG directly on the shared network (accepted)')
+  'searxng-port'    = @('^403$', 'SearXNG host on another port')
   'dns'             = @('^198\.18\.0\.1$', 'sandbox DNS: the placeholder only')
 }
 
@@ -100,12 +110,19 @@ $keysFile = Join-Path (Get-AiRoot) 'sandbox-keys.json'
 $sandboxKey = Get-LocalAiSecret "local-ai/sandbox-$User-router"
 Check 'key file holds the hash, not the key' $(if ((Get-Content $keysFile -Raw).Contains($sandboxKey)) { 'key' } else { 'hash' }) '^hash$'
 Check 'docker port of the sandbox (none: the gate forwards)' $(if ((Invoke-Quiet 'docker' @('port', $name)).Trim()) { 'some' } else { 'none' }) '^none$'
+# SearXNG (TASK-058): on the sandbox network only, nothing published, read-only, not root; no way out but the gate
+$searx = "openclaw-$User-searxng"
+Check 'SearXNG networks' ((Invoke-Quiet 'docker' @('inspect', '-f', '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}', $searx)).Trim()) "^openclaw-$User-net$"
+Check 'docker port of SearXNG' $(if ((Invoke-Quiet 'docker' @('port', $searx)).Trim()) { 'some' } else { 'none' }) '^none$'
+Check 'SearXNG root filesystem and user' ((Invoke-Quiet 'docker' @('inspect', '-f', '{{.HostConfig.ReadonlyRootfs}}/{{.Config.User}}', $searx)).Trim()) '^true/searxng$'
+$direct = 'import urllib.request as u; o = u.build_opener(u.ProxyHandler({}))' + "`n" + 'try: o.open("https://example.com/", timeout=10); print("reached")' + "`n" + 'except Exception: print("refused")'
+Check 'SearXNG to the internet, around the gate' ("$($direct | docker exec -i $searx /usr/local/searxng/.venv/bin/python - 2>&1)".Trim()) '^refused$'
 
 # no secret in any log: the router's, the gate's, OpenClaw's (read shared: the running processes hold them open)
 function Read-Shared([string]$Path) { $fs = [IO.File]::Open($Path, 'Open', 'Read', 'ReadWrite'); try { (New-Object IO.StreamReader $fs).ReadToEnd() } finally { $fs.Close() } }
 $secrets = @($routerKey, $sandboxKey, (Get-LocalAiSecret "local-ai/sandbox-$User-token")) | Where-Object { $_ }
 $logs = @(Get-ChildItem (Join-Path (Get-AiRoot) 'logs\*.log') | ForEach-Object { Read-Shared $_.FullName })
-$logs += (Invoke-Quiet 'docker' @('logs', "openclaw-$User-gate")), (Invoke-Quiet 'docker' @('logs', $name)), (Invoke-Quiet 'docker' @('exec', $name, 'sh', '-c', 'cat /tmp/openclaw/*.log'))
+$logs += (Invoke-Quiet 'docker' @('logs', "openclaw-$User-gate")), (Invoke-Quiet 'docker' @('logs', $searx)), (Invoke-Quiet 'docker' @('logs', $name)), (Invoke-Quiet 'docker' @('exec', $name, 'sh', '-c', 'cat /tmp/openclaw/*.log'))
 $leaks = @($logs | Where-Object { $t = $_; $secrets | Where-Object { $t.Contains($_) } }).Count
 Check 'logs that contain a key or the token' "$leaks" '^0$'
 
