@@ -35,6 +35,8 @@ scripts\install-control.ps1    # optional: control service at logon, to start an
 
 `install-control.ps1` registers the scheduled task `local-ai-control` (at your logon and every 10 minutes, no elevation), which keeps the control service running, and publishes `/control` on the tailnet. The service starts or stops the stack only when a device asks. `install-control.ps1 -Uninstall` removes all of it, and `install.ps1 -CheckOnly` reports whether it is installed.
 
+**A new device:** [docs/new-device.md](docs/new-device.md) takes a phone or laptop from nothing to a chat with the agent, and says what the PC needs to stay reachable while you are away (TASK-062).
+
 **Launch page (TASK-060).** From a phone or any browser on one of your tailnet devices, open `http://<pc>.<tailnet>.ts.net:4000/control/launch/`. It shows whether the models and the agent are up and has these buttons:
 - **Avvia** and **Ferma** start and stop both, as `ai-up` and `ai-down` do.
 - **Approva** and **Rifiuta** answer a new browser that is waiting for the agent's one-time device approval.

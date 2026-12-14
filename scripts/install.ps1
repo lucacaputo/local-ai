@@ -149,6 +149,28 @@ if ($tsLine -eq 'installed') {
   if ($web -and ($web.PSObject.Properties | Where-Object { $_.Value.Handlers.PSObject.Properties.Name -contains '/control' })) { $ctlLine += ', /control published' }
 }
 
+# staying reachable while the owner is away (TASK-062): reported only, never changed here
+# Sleep and hibernate on AC power: powercfg prints the AC value on the next-to-last 0x line of each setting (the labels
+# are translated, the order is not).
+function Get-AcTimeoutSec([string]$Setting) {
+  $hex = @((powercfg /query SCHEME_CURRENT SUB_SLEEP $Setting 2>$null) | Select-String ':\s*0x([0-9a-fA-F]{8})\s*$')
+  if ($hex.Count -ge 2) { [Convert]::ToInt64($hex[-2].Matches[0].Groups[1].Value, 16) }
+}
+$sleepSec = Get-AcTimeoutSec 'STANDBYIDLE'; $hibSec = Get-AcTimeoutSec 'HIBERNATEIDLE'
+$powerLine = if ($null -eq $sleepSec) { 'unknown (powercfg gave no answer)' }
+  elseif (-not $sleepSec -and -not $hibSec) { 'never sleeps on AC power' }
+  else { "sleeps after $([math]::Round($sleepSec / 60)) min, hibernates after $([math]::Round($hibSec / 60)) min on AC power (0 = never)" }
+if ($sleepSec -or $hibSec) { $warnings.Add('The PC sleeps on AC power, so other devices cannot reach it then: Settings > System > Power > Screen, sleep and hibernate timeouts > when plugged in: Never (docs/new-device.md).') }
+# After a Windows Update restart: "Use my sign-in info to automatically finish setting up after an update" signs the
+# owner in and locks the screen, so the control service and Docker Desktop come back (owner's choice, 2026-12-14).
+$sid = ([Security.Principal.WindowsIdentity]::GetCurrent()).User.Value
+$arsoOff = (Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\UserARSO\$sid" -ErrorAction SilentlyContinue).OptOut
+$arsoPolicy = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' -ErrorAction SilentlyContinue).DisableAutomaticRestartSignOn
+$rebootLine = if ($arsoPolicy -eq 1) { 'update restarts wait for a sign-in (turned off by policy)' }
+  elseif ($arsoOff -eq 0) { 'after an update restart Windows signs you in and locks; other reboots wait for a sign-in' }
+  else { 'every reboot waits for a sign-in' }
+if ($arsoOff -ne 0 -and $arsoPolicy -ne 1) { $warnings.Add('After a Windows Update restart nothing but Tailscale comes back until you sign in: Settings > Accounts > Sign-in options > "Use my sign-in info to automatically finish setting up after an update" (docs/new-device.md).') }
+
 $rootDrive = Split-Path -Qualifier $Root
 if ($rootDrive -and (Test-Path "$rootDrive\")) {
   $freeGb = [math]::Round((Get-PSDrive ($rootDrive.TrimEnd(':'))).Free / 1GB)
@@ -166,6 +188,8 @@ if ($tsLine)  { "  Tailscale  $tsLine" }
 if ($uvVer)   { "  uv         $uvVer" }
 if ($ocVer)   { "  OpenCode   $ocVer" }
 if ($ctlLine) { "  control    $ctlLine" }
+"  power      $powerLine"
+"  reboot     $rebootLine"
 "  Docker     $dockerLine"
 foreach ($n in $needed) { "  [missing]  $n (would be installed with winget or npm)" }
 foreach ($i in $installed) { "  [install]  $i installed" }
