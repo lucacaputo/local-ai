@@ -18,6 +18,8 @@ The launch page (TASK-060), for a browser or phone on the tailnet: /control/laun
 agent, starts and stops them, lists the browsers waiting for the agent's device approval with Approve and Reject, and
 opens the Control UI with the gateway token in the link's fragment (owner's choice, 2026-12-14). It uses no script.
   GET  /launch/                    the page (allowlisted login)
+  GET  /launch/open                to the Control UI with the token when the agent is ready, else to the page; what
+                                   /openclaw opens (TASK-061), so the client never holds the token
   POST /launch/up, /launch/down    start or stop, in the background; the page refreshes itself
   POST /launch/approve/<id>, /launch/reject/<id>   a pending device request, by an id in the current list
 Its POSTs need, besides the login: Origin equal to the page's tailnet origin, Sec-Fetch-Site same-origin when sent, and
@@ -325,6 +327,11 @@ class Handler(BaseHTTPRequestHandler):
             return self._page(303, "", raw_login, "launch redirect", location="launch/")
         if self.command == "GET" and path == "/launch/":
             return self._page(200, _launch_page(), raw_login, "launch page")
+        if self.command == "GET" and path == "/launch/open":
+            state, ui, token = _sandbox(with_token=True)
+            if state == "ready" and ui and token:
+                return self._page(303, "", raw_login, "launch open: control ui", location=f"{ui}/#token={token}")
+            return self._page(303, "", raw_login, f"launch open: agent {state}, page", location="./")
         m = re.fullmatch(r"/launch/(up|down|approve|reject)(?:/([A-Za-z0-9_-]{6,128}))?", path)
         if self.command != "POST" or not m or (m.group(1) in ("approve", "reject")) != bool(m.group(2)):
             return self._page(404, "Non trovato.", raw_login, "launch unknown route")

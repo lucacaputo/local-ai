@@ -55,7 +55,8 @@ subscription login and switch to API billing.
 stop the stack and the owner's agent sandbox (TASK-025 to TASK-027, TASK-059). `up` starts Docker Desktop on the PC
 if it is not running, which can add up to 2 minutes. In a browser, the launch page at
 `http://<pc>.<tailnet>.ts.net:4000/control/launch/` does the same with buttons, and also approves new browsers for the
-agent (TASK-060). The service is published under `/control` on the router's address and
+agent (TASK-060). In Claude Code or OpenCode, `/openclaw` starts what is down and opens the agent in the browser
+(TASK-061); `setup-client.sh` installs it for Claude Code. The service is published under `/control` on the router's address and
 lets in the same Tailscale logins as the router, with no key. The PC needs to be on (not asleep) with the user
 logged in; a locked screen is fine. The control service must also be installed once at the PC with
 `scripts\install-control.ps1`, which starts it at every logon. It never starts the stack by itself.

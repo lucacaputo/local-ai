@@ -42,6 +42,14 @@ scripts\install-control.ps1    # optional: control service at logon, to start an
 
 From everything stopped to a chat on a new browser: Avvia, Apri l'assistente, then back to the page for Approva. Without it, the stack is started with `ai-up` and the browser approved with `devices approve`.
 
+**`/openclaw` (TASK-061).** In Claude Code or OpenCode, on the PC (Windows or WSL) or the Mac, `/openclaw` starts the models and the agent if they are down, then opens the agent in your browser. It runs `scripts/openclaw.mjs`, which uses the control service over the tailnet as `ai-remote.sh` does and needs Node.js.
+- It opens the launch page's `/control/launch/open`, which forwards your browser to the Control UI with the token, so the client never holds the token.
+- If the start takes more than 100 s (Docker Desktop starting), it opens the launch page instead, which shows the progress.
+- Without a browser (an SSH session), it prints the launch page link.
+- Where it comes from:
+  - OpenCode: the `command` entry in `config/opencode.json` (`opencode-local` sets `LOCAL_AI_REPO` for it).
+  - Claude Code: `~/.claude/commands/openclaw.md`, from `config/openclaw-command.md`. `install.ps1` writes it on Windows, `setup-client.sh` on the Mac, and `scripts/install-openclaw-command.sh` in WSL.
+
 ## Daily use
 
 ```powershell

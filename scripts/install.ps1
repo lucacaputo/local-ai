@@ -268,6 +268,18 @@ if ($dockerUp) {
   }
 } else { "  [skipped]  sandbox image (Docker Desktop not running)" }
 
+# Claude Code's user-level /openclaw command (TASK-061), from config\openclaw-command.md with this repo's path; OpenCode
+# gets it from config\opencode.json. Only a file this install wrote is replaced.
+$cmdFile = Join-Path $env:USERPROFILE '.claude\commands\openclaw.md'
+$cmdText = (Get-Content (Join-Path (Split-Path $PSScriptRoot -Parent) 'config\openclaw-command.md') -Raw).Replace('{{OPENCLAW_SCRIPT}}', ((Join-Path $PSScriptRoot 'openclaw.mjs') -replace '\\', '/'))
+if ((Test-Path $cmdFile) -and -not ((Get-Content $cmdFile -Raw) -match 'local-ai /openclaw')) { "  [skipped]  Claude Code /openclaw: $cmdFile exists and is not ours" }
+else {
+  Step 'Claude Code /openclaw command' { (Test-Path $cmdFile) -and (Get-Content $cmdFile -Raw) -eq $cmdText } {
+    New-Item -ItemType Directory -Force (Split-Path $cmdFile) | Out-Null
+    [IO.File]::WriteAllText($cmdFile, $cmdText, (New-Object Text.UTF8Encoding $false))
+  }
+}
+
 ''
 if ($CheckOnly) {
   if ($missing) { "$missing item(s) missing; run without -CheckOnly to install."; exit 2 } else { 'Everything is in place.' }

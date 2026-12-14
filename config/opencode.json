@@ -5,6 +5,12 @@
   "enabled_providers": ["local-ai"],
   "model": "local-ai/local-coder",
   "small_model": "local-ai/local-coder",
+  "command": {
+    "openclaw": {
+      "description": "Start the models and the OpenClaw agent on the PC if needed, then open the agent in the browser (TASK-061)",
+      "template": "This is the result of the user's /openclaw command, which starts their OpenClaw agent on the PC and opens it in the browser:\n\n!`node \"{env:LOCAL_AI_REPO}/scripts/openclaw.mjs\"`\n\nTell the user the result in one or two short sentences, keeping any link or fix it gives. Do not run any tool."
+    }
+  },
   "permission": {
     "bash": {
       "*": "ask",

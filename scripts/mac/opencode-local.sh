@@ -23,6 +23,7 @@ if ! command -v opencode >/dev/null; then
 fi
 
 exec env OPENCODE_CONFIG="$repo/config/opencode.json" \
+  LOCAL_AI_REPO="$repo" \
   LOCAL_AI_ROUTER_URL="$router" \
   LOCAL_AI_ROUTER_KEY="tailscale-identity" \
   opencode "$@"

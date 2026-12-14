@@ -51,6 +51,10 @@ Check 'stop, a stale page token' (Ask 'POST' '/launch/down' ($owner + @{ Origin 
 Check 'stop, a login not on the allowlist' (Ask 'POST' '/launch/down' @{ 'Tailscale-User-Login' = 'stranger@example.com'; Origin = $origin } $form) 403
 Check 'approve, from another site' (Ask 'POST' '/launch/approve/abcdefgh' ($owner + @{ Origin = 'https://evil.example' }) $form) 403
 Check 'stop by GET' (Ask 'GET' '/launch/down' $owner) 404
+$open = Ask 'GET' '/launch/open' $owner
+Check 'open link, owner login (to the Control UI or the page)' $open 303
+Check 'open link, a login not on the allowlist' (Ask 'GET' '/launch/open' @{ 'Tailscale-User-Login' = 'stranger@example.com' }) 403
+Check 'open link, no login' (Ask 'GET' '/launch/open' @{}) 403
 Check 'CLI status, owner login' (Ask 'GET' '/status' $owner) 200
 Check 'CLI status from a browser (Origin)' (Ask 'GET' '/status' ($owner + @{ Origin = $origin })) 401
 Check 'CLI stop from a browser (Sec-Fetch-Site)' (Ask 'POST' '/down' ($owner + @{ 'Sec-Fetch-Site' = 'same-origin' })) 401

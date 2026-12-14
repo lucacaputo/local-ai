@@ -41,3 +41,4 @@ if [[ "$oc" != "1.19.3" ]]; then   # the pin in scripts/versions.psd1
   echo "OpenCode ${oc:-is not installed}${oc:+ is installed, the pinned version is 1.19.3}: npm install -g opencode-ai@1.19.3"
 fi
 echo "Check, start or stop the stack on the PC with: $here/ai-remote.sh status|up|down"
+"$here/../install-openclaw-command.sh" || true   # Claude Code's /openclaw (TASK-061); OpenCode has it from config/opencode.json
